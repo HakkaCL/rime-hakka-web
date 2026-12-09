@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+
+import {
+  buildSyllableEdges,
+  createEngine,
+  parseDictionary,
+} from "../src/index.js";
+
+const DEFAULT_DATA_DIR = fileURLToPath(
+  new URL("../../../apps/web/public/data/", import.meta.url)
+);
+const dataDir = process.env.HAKKA_DATA_DIR ?? DEFAULT_DATA_DIR;
+const dataPath = `${dataDir}/hakka_huiyang.bin`;
+const manifestPath = `${dataDir}/manifest.json`;
+const parityPath = `${dataDir}/parity.json`;
+const spellingsPath = `${dataDir}/hakka_huiyang.spellings.json`;
+const grammarPath = `${dataDir}/hakka_huiyang.gram`;
+
+let engine;
+let grammarEngine;
+let dictionary;
+let manifest;
+let parity;
+let spellings;
+let grammar;
+
+test("load fixtures", async () => {
+  const [bytes, manifestText, parityText, spellingsText, grammarBytes] =
+    await Promise.all([
+      readFile(dataPath),
+      readFile(manifestPath, "utf8"),
+      readFile(parityPath, "utf8"),
+      readFile(spellingsPath),
+      readFile(grammarPath),
+    ]);
+  manifest = JSON.parse(manifestText);
+  parity = JSON.parse(parityText);
+  spellings = spellingsText;
+  grammar = grammarBytes;
+  const dialect = manifest.dialects.find(
+    (item) => item.id === "hakka_huiyang"
+  );
+  dictionary = parseDictionary(bytes);
+  engine = createEngine({ data: bytes, spellings });
+  grammarEngine = createEngine({
+    data: bytes,
+    spellings,
+    grammar,
+    grammarConfig: dialect.grammar.config,
+  });
+  assert.ok(dictionary.entryCount > 0);
+});
+
+test("binary header and tables", () => {
+  const dialect = manifest.dialects.find(
+    (item) => item.id === "hakka_huiyang"
+  );
+  assert.ok(dialect, "manifest should contain hakka_huiyang");
+  assert.equal(dictionary.entryCount, dialect.counts.entries);
+  assert.equal(dictionary.bucketCount, dialect.counts.buckets);
+  assert.equal(dictionary.syllables.length, dialect.counts.syllables);
+  assert.equal(dictionary.texts.length, dialect.counts.texts);
+  assert.equal(dictionary.variantCount, dialect.counts.variants);
+  assert.equal(dictionary.hasCommon, true);
+  assert.ok(dictionary.weightTotal > 0);
+  assert.ok(dictionary.maxVariantLength >= 4);
+});
+
+test("syllable segmentation handles canonical and compatible spellings", () => {
+  const { normalized, length, edges } = buildSyllableEdges(
+    "ngai he hag ga ngin",
+    dictionary.variants,
+    dictionary.maxVariantLength
+  );
+  assert.equal(normalized, "ngaihehaggangin");
+  assert.equal(length, 15);
+  assert.ok(edges[0].length > 0);
+  assert.ok(
+    edges[0].some((edge) => edge.end === 4),
+    "ngai should be a syllable edge"
+  );
+
+  const compatible = buildSyllableEdges(
+    "yid sit wun",
+    dictionary.variants,
+    dictionary.maxVariantLength
+  );
+  assert.equal(compatible.normalized, "yidsitwun");
+  assert.ok(compatible.edges[0].length > 0);
+});
+
+test("unigram decode matches the golden probes", () => {
+  const cases = [
+    ["ngai he hag ga ngin", "𠊎係客家人"],
+    ["ngid teu ngied gong", "日頭月光"],
+    ["sid fan", "食飯"],
+    ["ngai he hag ga ngin", "𠊎係客家人"],
+  ];
+  for (const [input, expected] of cases) {
+    const result = engine.decode(input);
+    assert.equal(result?.text, expected, input);
+  }
+});
+
+test("common-word toggle changes the expected results", () => {
+  const differing = parity.cases.filter(
+    (item) =>
+      (!item.dialect || item.dialect === "hakka_huiyang") &&
+      item.expectedNative !== undefined &&
+      item.expectedCommon !== undefined &&
+      item.expectedNative !== item.expectedCommon
+  );
+  assert.ok(differing.length > 0, "fixture should include a common-word delta");
+  for (const item of differing) {
+    const native = engine.decode(item.input, { includeCommon: false });
+    const common = engine.decode(item.input, { includeCommon: true });
+    assert.equal(native?.text, item.expectedNative, `${item.id} native`);
+    assert.equal(common?.text, item.expectedCommon, `${item.id} common`);
+  }
+});
+
+test("parity fixture matches the binary reference decoder", () => {
+  const huiyangCases = parity.cases.filter(
+    (item) => !item.dialect || item.dialect === "hakka_huiyang"
+  );
+  assert.ok(huiyangCases.length > 0);
+  for (const item of huiyangCases) {
+    if (item.expectedCommon !== undefined && item.expectedCommon !== null) {
+      const result = engine.decode(item.input, { includeCommon: true });
+      assert.equal(result?.text, item.expectedCommon, `${item.id} common`);
+    }
+    if (item.expectedNative !== undefined && item.expectedNative !== null) {
+      const result = engine.decode(item.input, { includeCommon: false });
+      assert.equal(result?.text, item.expectedNative, `${item.id} native`);
+    }
+    if (item.expected !== undefined) {
+      const result = engine.decode(item.input, { includeCommon: true });
+      assert.equal(result?.text, item.expected, `${item.id} sample`);
+    }
+  }
+});
+
+test("candidates expose toned readings and weights", () => {
+  const result = engine.candidates("sid fan");
+  assert.ok(result.sentence, "sentence should decode");
+  assert.equal(result.sentence.text, "食飯");
+  assert.ok(result.words.length > 0);
+  const top = result.words[0];
+  assert.equal(typeof top.text, "string");
+  assert.equal(typeof top.reading, "string");
+  assert.ok(top.reading.length > 0);
+  assert.ok(top.weight > 0);
+  assert.ok(result.words.some((word) => word.text === "食飯"));
+});
+
+test("segment candidates support one-by-one selection", () => {
+  const result = engine.candidates("ngaihehaggangin");
+  assert.ok(result.sentence, "full sentence should decode");
+  assert.ok(result.segment, "first segment should be exposed");
+  assert.equal(result.segment.spelling, "ngai");
+  assert.equal(result.segment.remaining, "hehaggangin");
+  assert.ok(result.segments.length > 0);
+  assert.equal(result.segments[0].text, "𠊎");
+  assert.equal(result.segments[0].remaining, "hehaggangin");
+
+  const next = engine.candidates(result.segment.remaining);
+  assert.ok(next.sentence || next.segments.length > 0);
+  assert.equal(next.segment.spelling, "he");
+});
+
+test("segment candidates survive an undecodable tail", () => {
+  const result = engine.candidates("ngaihexxx");
+  assert.equal(result.sentence, null);
+  assert.ok(result.segment, "prefix should still offer a first segment");
+  assert.equal(result.segment.spelling, "ngai");
+  assert.equal(result.segment.remaining, "hexxx");
+  assert.ok(result.reach > 0);
+  assert.ok(result.segments.some((item) => item.text === "𠊎"));
+});
+
+test("whole-word candidates remain available alongside segments", () => {
+  const result = engine.candidates("sugi", { maxCandidates: 200 });
+  assert.equal(result.sentence.text, "司機");
+  assert.equal(result.preedit, "su gi");
+  assert.ok(result.words.some((item) => item.text === "屬於"));
+  assert.deepEqual(
+    result.groups.slice(0, 3).map((group) => group.spelling),
+    ["sugi", "sug", "su"]
+  );
+  const sug = result.groups.find((group) => group.spelling === "sug");
+  const su = result.groups.find((group) => group.spelling === "su");
+  assert.ok(sug.candidates.some((item) => item.text === "叔"));
+  assert.ok(su.candidates.some((item) => item.text === "司"));
+  assert.equal(sug.remaining, "i");
+  assert.equal(su.remaining, "gi");
+});
+
+test("preedit is spaced like Rime for multi-syllable input", () => {
+  const result = engine.candidates("ngaihehaggangin");
+  assert.equal(result.preedit, "ngai he hag ga ngin");
+  assert.equal(result.groups[0].spelling, "ngai");
+  assert.equal(result.groups[0].remaining, "hehaggangin");
+});
+
+test("grammar model resolves ambiguous sentences like Rime", () => {
+  assert.equal(
+    grammarEngine.candidates("ni tang ngo gong").sentence?.text,
+    "你聽我講"
+  );
+  assert.equal(
+    grammarEngine.candidates("ngaihehaggangin").sentence?.text,
+    "𠊎係客家人"
+  );
+  grammarEngine.setUseGrammar(false);
+  assert.equal(
+    grammarEngine.candidates("ni tang ngo gong").sentence?.text,
+    "你聽我光"
+  );
+  grammarEngine.setUseGrammar(true);
+});
+
+test("abbreviations work with spelling credibility", () => {
+  const result = grammarEngine.candidates("zzz", { maxCandidates: 200 });
+  assert.ok(result.words.some((word) => word.text === "蔣中正"));
+  assert.equal(result.preedit, "z z z");
+  assert.equal(
+    grammarEngine.candidates("ngaihezzz").sentence?.text,
+    "𠊎係紫質症"
+  );
+});
+
+test("checksum rejects corrupted data", async () => {
+  const bytes = await readFile(dataPath);
+  const corrupted = new Uint8Array(bytes);
+  corrupted[corrupted.length - 5] ^= 0xff;
+  assert.throws(() => parseDictionary(corrupted), /checksum/i);
+});

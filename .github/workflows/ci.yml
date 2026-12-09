@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Build data, test engine, build web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout rime-hakka-web
+        uses: actions/checkout@v7
+        with:
+          path: rime-hakka-web
+
+      - name: Checkout rime-hakka data
+        uses: actions/checkout@v7
+        with:
+          repository: HakkaCL/rime-hakka
+          path: rime-hakka
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: rime-hakka-web/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install pyyaml
+
+      - name: Install Node dependencies
+        working-directory: rime-hakka-web
+        run: npm ci
+
+      - name: Export all dialect web data + parity fixtures
+        working-directory: rime-hakka-web
+        run: |
+          npm run data:build:all
+          du -sh apps/web/public/data
+          ls -lh apps/web/public/data
+
+      - name: Run engine tests
+        working-directory: rime-hakka-web
+        run: npm test
+
+      - name: Build web app
+        working-directory: rime-hakka-web
+        run: npm run build
+
+      - name: Upload web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: rime-hakka-web-dist
+          path: rime-hakka-web/apps/web/dist
+          if-no-files-found: error

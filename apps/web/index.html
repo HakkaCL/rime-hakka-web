@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="客家話輸入法網頁版：免安裝試打標準惠陽腔，支援 H++ 聲調提示與現代詞增補。"
+    />
+    <title>客家話輸入法 · 線上試打｜Hakka IME</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%224%22 fill=%22%23a63a2b%22/><text x=%2232%22 y=%2246%22 font-size=%2238%22 text-anchor=%22middle%22 fill=%22%23f6f1e7%22 font-family=%22serif%22>客</text></svg>"
+    />
+  </head>
+  <body>
+    <a class="skip-link" href="#output">跳至輸入區</a>
+
+    <div class="page">
+      <header class="topbar">
+        <div class="brand">
+          <span class="seal" aria-hidden="true">客</span>
+          <div class="brand-text">
+            <h1>客家話輸入法</h1>
+            <p>線上試打 · 免安裝</p>
+          </div>
+        </div>
+        <a
+          class="install-link"
+          href="https://github.com/HakkaCL/rime-hakka"
+          target="_blank"
+          rel="noreferrer"
+          >在 Rime 安裝完整版 <span aria-hidden="true">↗</span></a
+        >
+      </header>
+
+      <main class="stage">
+        <section class="controls" aria-label="輸入法設定">
+          <label class="field">
+            <span class="field-label">方言點</span>
+            <span class="select-wrap">
+              <select id="dialect-select" disabled>
+                <option>載入中…</option>
+              </select>
+            </span>
+          </label>
+
+          <div class="tone-meter" id="tone-meter" title="H++ 調類與調值">
+            <span class="tone-label" id="tone-label">調類</span>
+            <span class="tone-list" id="tone-list">—</span>
+          </div>
+
+          <div class="mode-switch" role="group" aria-label="輸入模式">
+            <button id="mode-hakka" class="mode-option is-active" type="button" aria-pressed="true">
+              客拼
+            </button>
+            <button id="mode-latin" class="mode-option" type="button" aria-pressed="false">
+              西文
+            </button>
+          </div>
+
+          <label class="check">
+            <input id="common-toggle" type="checkbox" checked />
+            <span>現代詞</span>
+          </label>
+
+          <label class="check">
+            <input id="grammar-toggle" type="checkbox" checked />
+            <span>智慧整句</span>
+          </label>
+        </section>
+
+        <section class="workbench" id="workbench" aria-label="輸入區">
+          <div class="sheet">
+            <div class="sheet-head">
+              <span class="sheet-label">輸出</span>
+              <span id="load-status" class="load-status" role="status"></span>
+              <button id="retry-btn" class="retry-btn" type="button" hidden>重試</button>
+              <span class="sheet-actions">
+                <button id="copy-btn" type="button">複製</button>
+                <button id="clear-btn" type="button">清除</button>
+              </span>
+            </div>
+            <div
+              id="output"
+              class="output is-empty"
+              contenteditable="true"
+              role="textbox"
+              aria-multiline="true"
+              aria-autocomplete="list"
+              aria-haspopup="listbox"
+              aria-controls="candidates"
+              aria-expanded="false"
+              aria-label="已輸入的文字"
+              data-placeholder="選字後出現在這裡，也可以直接貼上文字。"
+              spellcheck="false"
+              autocapitalize="off"
+            ></div>
+          </div>
+
+          <div class="ime-bar" id="ime-bar" data-state="idle">
+            <div class="ime-meta">
+              <span class="ime-mode" id="ime-mode">客拼</span>
+              <span class="ime-dialect" id="ime-dialect">惠陽腔</span>
+              <span class="ime-hint" id="ime-hint"></span>
+            </div>
+
+            <div class="ime-idle" id="ime-idle">
+              <p class="idle-hint" id="idle-hint">
+                直接點紙面輸入客拼，例如 <code>ngai he hag ga ngin</code>
+              </p>
+              <p class="idle-keys" id="idle-keys">
+                <kbd>Space</kbd> 選字 · <kbd>1–5</kbd> 選項 · <kbd>↑↓</kbd> 移動 ·
+                <kbd>PgUp</kbd>/<kbd>PgDn</kbd> 翻頁 · <kbd>Esc</kbd> 取消
+              </p>
+            </div>
+          </div>
+
+          <div class="ime-popup" id="ime-popup" hidden>
+            <div class="ime-popup-head">
+              <span class="popup-reading" id="popup-reading" aria-live="polite"></span>
+              <span class="popup-pager">
+                <button id="page-prev" class="page-btn" type="button" aria-label="上一頁" disabled>
+                  ‹
+                </button>
+                <span class="popup-count" id="popup-count"></span>
+                <button id="page-next" class="page-btn" type="button" aria-label="下一頁" disabled>
+                  ›
+                </button>
+              </span>
+            </div>
+            <div id="candidates" class="candidates" role="listbox" aria-label="候選字"></div>
+          </div>
+        </section>
+
+        <section class="examples" aria-label="示例">
+          <div class="section-heading">
+            <h2>試一句</h2>
+          </div>
+          <div id="example-list" class="example-list"></div>
+        </section>
+
+        <footer class="footer">
+          <p>
+            資料來源
+            <a href="https://github.com/HakkaCL/rime-hakka" target="_blank" rel="noreferrer"
+              >HakkaCL/rime-hakka</a
+            >
+            （CC BY 4.0）· 引擎 MIT · 純前端運行，不上傳輸入內容。
+          </p>
+        </footer>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

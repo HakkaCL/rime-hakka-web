@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+.env
+.env.*
+apps/web/public/data/*.bin
+apps/web/public/data/*.gram
+apps/web/public/data/*.spellings.json
+apps/web/public/data/manifest.json
+apps/web/public/data/parity.json
+!apps/web/public/data/.gitkeep

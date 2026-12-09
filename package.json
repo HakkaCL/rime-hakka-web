@@ -1,0 +1,22 @@
+{
+  "name": "rime-hakka-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser IME engine and web demo for rime-hakka",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test packages/engine/test/*.test.js",
+    "data:build": "python3 ../rime-hakka/scripts/export_web_data.py --dialect huiyang --out apps/web/public/data --abbreviations --verify --fixtures",
+    "data:build:all": "python3 ../rime-hakka/scripts/export_web_data.py --all --out apps/web/public/data --abbreviations --verify --fixtures",
+    "dev": "npm --workspace @hakka/web run dev",
+    "build": "npm --workspace @hakka/web run build",
+    "preview": "npm --workspace @hakka/web run preview"
+  }
+}
