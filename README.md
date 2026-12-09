@@ -2,6 +2,8 @@
 
 Browser IME engine and web demo for [`HakkaCL/rime-hakka`](https://github.com/HakkaCL/rime-hakka).
 
+**Live demo:** https://hakkacl.github.io/rime-hakka-web/
+
 The goal is a **small, dependency-free browser engine** that loads a compact binary dictionary instead of shipping librime/WASM or a large preloaded data pack. The engine is intentionally data-driven: the Rime dictionaries remain the source of truth, and a Python exporter compiles them into the `HKD1` format.
 
 ## Status
