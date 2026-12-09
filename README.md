@@ -1,68 +1,51 @@
-# rime-hakka-web
+# 客家話網頁輸入法｜Hakka Web IME
 
-Browser IME engine and web demo for [`HakkaCL/rime-hakka`](https://github.com/HakkaCL/rime-hakka).
+[![CI](https://github.com/HakkaCL/rime-hakka-web/actions/workflows/ci.yml/badge.svg)](https://github.com/HakkaCL/rime-hakka-web/actions/workflows/ci.yml)
+[![Deploy Pages](https://github.com/HakkaCL/rime-hakka-web/actions/workflows/pages.yml/badge.svg)](https://github.com/HakkaCL/rime-hakka-web/actions/workflows/pages.yml)
 
-**Live demo:** https://hakkacl.github.io/rime-hakka-web/
+A dependency-free browser IME engine and web demo for Hakka, driven by the
+dictionaries and grammar models from
+[`HakkaCL/rime-hakka`](https://github.com/HakkaCL/rime-hakka).
 
-The goal is a **small, dependency-free browser engine** that loads a compact binary dictionary instead of shipping librime/WASM or a large preloaded data pack. The engine is intentionally data-driven: the Rime dictionaries remain the source of truth, and a Python exporter compiles them into the `HKD1` format.
+以純前端運行的客家話輸入法與網頁 demo，預設標準惠陽腔。字典、詞頻與語法模型
+來自 `rime-hakka`，由 Python 導出器編譯成 `HKD1`；瀏覽器端以純 ESM 解碼，
+不需要 WASM 或 librime。
 
-## Status
+**線上試打：** https://hakkacl.github.io/rime-hakka-web/
 
-Milestone 1 (data exporter + grammar-aware engine + web demo) is working:
+## 功能
 
-- `rime-hakka/scripts/export_web_data.py` emits `manifest.json`, per-dialect `.bin` files, `*.spellings.json` credibility sidecars, and optional `.gram` files.
-- `packages/engine` parses `HKD1`, segments continuous input with Rime spelling credibility, runs unigram Viterbi or the `.gram` octagram beam search, and exposes Rime-ordered candidate groups with toned readings, first-segment homophones, and syllable-spaced preedit.
-- `apps/web` is a responsive, light/dark static demo with a dialect selector, modern-word and smart-sentence toggles, examples, and a caret-following candidate popup with Rime-style 5-candidate paging, paged menu keys/buttons, syllable-spaced preedit, raw-Return commit, and segment backspace.
-- Tests cover the Huiyang gold probes, compatible spellings, the common-word toggle, grammar sentence resolution, abbreviation credibility, candidate paging data, and checksum validation.
+- 支援 `rime-hakka` 全部十個方言點，預設標準惠陽腔；可切換現代詞增補。
+- Rime 相容候選菜單：每頁 5 個候選、`PgUp`/`PgDn` 與 `-`/`=` 翻頁、
+  音節空格 preedit、`Enter` 原樣上屏、`Backspace` 回退已選段。
+- 跟隨光標的候選窗；候選附 H++ 帶調讀音，支援 `Space`/數字鍵/滑鼠選字。
+- `.gram` 語法模型：解析 `Rime::Grammar/1.0`、Octagram 打分與 Rime 的
+  top-7 `Poet` beam search，可切換「智慧整句」。
+- 縮寫與拼寫 credibility：全拼優先；`zzz` 等縮寫輸入仍可正常組字。
+- 純前端運行，不上傳輸入內容；支援淺色/深色。
 
-Partial-input completion, composition-cursor editing, user-dictionary learning, and mobile polish remain.
-
-### Known limitations
-
-- The candidate menu matches Rime for full-spelling input: 5 candidates per page, page keys/buttons, exact-word-then-first-spelling ordering, syllable-spaced preedit, raw Return, and segment backspace. Verified with a key-by-key librime API probe in the project’s Ubuntu CI environment, using the same `hakka_huiyang` schema.
-- Grammar-aware decoding is implemented in JavaScript: `Rime::Grammar/1.0` Darts parsing, `Octagram::Query` scoring, and Rime’s top-7 `Poet` beam search. The `.gram` pack is loaded per dialect and can be toggled with 智慧整句.
-- Abbreviations are enabled. `*.spellings.json` records Rime’s abbreviation credibility (`log(0.5)` per abbreviation); the engine prunes abbreviation paths when a normal spelling reaches the same position. This keeps full spellings preferred while `zzz` and mixed abbreviated input still work.
-- Left/Right/Tab composition-cursor editing is not implemented yet; Rime moves the cursor through the preedit and updates the candidate range.
-- The demo is stateless; Rime’s user dictionary and per-session learning are not reproduced.
-- The grammar model matches the Rime probe on 14 of the 16 hand-verified gold clauses; two semantically ambiguous clauses (`藍天南面`, `豬書頭狗病`) still differ because the demo has no user dictionary/learning or exact desktop-model state.
-- `max_homophones` / `max_homographs` truncation is not reproduced; abbreviation-heavy exact-word menus can therefore differ from Rime in page count or order (for example the full-word order for `zzz`).
-- Desktop-first; mobile system IME composition events are not handled yet.
-- The example chips are Huiyang-specific. `data:build:all` exports all ten dialects and the dropdown switches between them, but parity coverage and examples currently target Huiyang.
-- Rare characters such as `𠊎` depend on the system CJK font; a subsetted webfont is a later polish item.
-
-## Measured payload (Huiyang)
-
-| Item | Size |
-|---|---:|
-| `hakka_huiyang.bin` | 973,242 bytes raw |
-| same file, brotli | about 445 KB |
-| `hakka_huiyang.spellings.json` | 20,476 bytes raw |
-| built app JS + CSS | 37.8 KB + 18.0 KB raw; about 17 KB gzip total |
-| `.gram` (smart mode) | 2,467,884 bytes raw |
-
-For comparison, TypeDuck Web serves about **34.9 MB** of brotli-compressed `rime.data` plus a **2.3 MB** wasm binary (about 37.2 MB total). The default Huiyang core (with modern words and spelling metadata) is about **445 KB** brotli plus roughly **17 KB** of gzipped app code, or **about 80× smaller on the wire** (the optional grammar pack is a separate 2.4 MB download). Building the native-only pack crosses **100×**. The raw HKD1 payload is about **90× smaller** than TypeDuck's full data pack.
-
-## Layout
+## 專案結構
 
 ```text
 rime-hakka-web/
-  packages/engine/       # pure ESM engine: parser, segmentation, Viterbi
-  apps/web/              # public demo (Vite)
-  docs/data-format.md    # HKD1 byte-level specification
-  docs/architecture.md   # engine and data-flow notes
-  scripts/               # local data helpers
+  packages/engine/       # 純 ESM 引擎：HKD1、切分、Viterbi、語法 beam
+  apps/web/              # 網頁 demo（Vite）
+  docs/data-format.md    # HKD1 位元格式
+  docs/architecture.md   # 引擎與資料流說明
+  scripts/               # 資料建置與下載輔助
+  tests/parity/          # 與導出器一致的 parity fixtures
 ```
 
-The data exporter lives in the data repository:
+資料導出器位於資料倉庫：
 
 ```text
 rime-hakka/
   scripts/export_web_data.py
 ```
 
-## Quick start
+## 本機開發
 
-Requires Node.js 20+ and Python 3.10+ with PyYAML. The two repositories are expected to be siblings:
+需要 Node.js 20+、Python 3.10+ 與 PyYAML。兩個倉庫放在同一層：
 
 ```text
 ~/Projects/rime-hakka
@@ -71,19 +54,19 @@ Requires Node.js 20+ and Python 3.10+ with PyYAML. The two repositories are expe
 
 ```bash
 cd ~/Projects/rime-hakka-web
-npm install
-npm run data:build          # export Huiyang into apps/web/public/data
-npm test                    # engine unit + parity tests
-npm run dev                 # start the web demo
+npm ci
+npm run data:build          # 惠陽腔
+npm test                    # 引擎單元與 parity 測試
+npm run dev                 # 啟動網頁 demo
 ```
 
-To export every dialect (core data plus grammar packs):
+匯出全部十個方言（含 `.gram` 與拼寫 sidecar）：
 
 ```bash
 npm run data:build:all
 ```
 
-To inspect a decode from the command line:
+命令列檢視解碼結果：
 
 ```bash
 node packages/engine/bin/decode.mjs \
@@ -92,32 +75,61 @@ node packages/engine/bin/decode.mjs \
   --input "sid fan"
 ```
 
-## Deploy
-
-See [`docs/deploy.md`](docs/deploy.md). Cloudflare Pages is recommended because
-it serves brotli automatically; the core Huiyang pack is about 445 KB
-compressed. GitHub Pages works too, with gzip.
-
-## Data flow
+## 資料流
 
 ```text
-rime-hakka (source of truth)
+rime-hakka（資料來源）
   *.dict.yaml + *_common.dict.yaml + *.schema.yaml + *.gram
         │ scripts/export_web_data.py
         ▼
   manifest.json + hakka_*.bin + *.spellings.json (+ *.gram)
-        │ static files
+        │ 靜態檔案
         ▼
 rime-hakka-web/apps/web
         │
         ▼
-packages/engine: parse → segment → Viterbi / candidates
+packages/engine：解析 → 切分 → Viterbi / 候選
 ```
 
-The generated data is intentionally not committed; run `npm run data:build` locally and in CI.
+生成資料不提交到倉庫；本機與 CI 都以 `npm run data:build` 重新生成。
 
-## Licensing
+## 資料大小（惠陽腔）
 
-- Engine and web app: MIT.
-- Dictionary data: CC BY 4.0, via `rime-hakka` and its `NOTICE.md`.
-- The optional `.gram` grammar model is compiled in the BSD-3-Clause `Rime::Grammar/1.0` format.
+| 項目 | 大小 |
+|---|---:|
+| `hakka_huiyang.bin` | 973 KB（brotli 約 445 KB） |
+| `hakka_huiyang.spellings.json` | 20 KB |
+| `.gram`（每個方言） | 2.47 MB |
+| 應用程式 JS + CSS | 約 56 KB raw / 17 KB gzip |
+
+## 測試與部署
+
+- CI 會檢出 `rime-hakka`、生成資料、執行 `npm test` 並建置網頁。
+- 推送到 `main` 後，`Deploy Pages` 會自動發佈到
+  https://hakkacl.github.io/rime-hakka-web/。
+- 其他部署方式（例如 Cloudflare Pages）見 [`docs/deploy.md`](docs/deploy.md)。
+
+## 已知限制
+
+- `Left`/`Right`/`Tab` 的組合游標編輯尚未實作。
+- demo 無狀態，未重現 Rime 的使用者詞典與學習行為。
+- `max_homophones`/`max_homographs` 截斷未完全對齊；縮寫密集的整詞菜單
+  可能與桌面 Rime 的頁數或排序略有差異。
+- 16 條 hand-verified gold clauses 中，語法引擎目前命中 14 條；其餘差異
+  主要來自使用者詞典/學習與桌面模型狀態。
+- 桌面優先；移動端系統輸入法的 composition 事件尚未處理。
+- 示例以惠陽腔為準；罕用字（如 `𠊎`）依賴系統 CJK 字型。
+
+## 授權與致謝
+
+- 引擎與網頁：MIT。
+- 字典資料：CC BY 4.0，來自
+  [`HakkaCL/rime-hakka`](https://github.com/HakkaCL/rime-hakka)，詳見其
+  [`NOTICE.md`](https://github.com/HakkaCL/rime-hakka/blob/main/NOTICE.md)。
+- `.gram` 語法模型格式：BSD-3-Clause，來自
+  [`lotem/librime-octagram`](https://github.com/lotem/librime-octagram)。
+- 解碼與候選行為參考 [Rime Input Method Engine](https://rime.im)；
+  Darts 雙數組查詢參考 [darts-clone](https://github.com/s-yata/darts-clone)。
+
+歡迎 issue 與 PR。字典、讀音或詞頻問題請到
+[`HakkaCL/rime-hakka`](https://github.com/HakkaCL/rime-hakka) 回報。
