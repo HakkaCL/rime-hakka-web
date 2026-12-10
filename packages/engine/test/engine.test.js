@@ -92,6 +92,30 @@ test("syllable segmentation handles canonical and compatible spellings", () => {
   assert.ok(compatible.edges[0].length > 0);
 });
 
+test("zero-initial y- distinguishes bare iu from iu codas", () => {
+  const { variants } = engine.dictionary;
+  const sameSyllable = (left, right) => {
+    assert.equal(variants.get(left)?.[0], variants.get(right)?.[0]);
+  };
+  sameSyllable("yiu", "iu");
+  assert.equal(variants.has("yu"), false);
+
+  sameSyllable("yun", "iun");
+  sameSyllable("yung", "iung");
+  sameSyllable("yud", "iud");
+  sameSyllable("yug", "iug");
+  sameSyllable("yui", "iui");
+  assert.equal(variants.has("yiun"), false);
+  assert.equal(variants.has("yiung"), false);
+
+  sameSyllable("ya", "ia");
+  assert.equal(variants.has("yia"), false);
+
+  assert.equal(engine.candidates("yiu").sentence.text, "有");
+  assert.equal(engine.candidates("yun").sentence.text, "運");
+  assert.equal(engine.candidates("ya").sentence.text, "夜");
+});
+
 test("unigram decode matches the golden probes", () => {
   const cases = [
     ["ngai he hag ga ngin", "𠊎係客家人"],
