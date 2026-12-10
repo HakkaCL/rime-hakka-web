@@ -53,6 +53,10 @@ const state = {
   mode: "hakka",
   lastResult: null,
   loading: true,
+  nativeComposing: false,
+  nativeStartOffset: null,
+  bridging: false,
+  afterConversionAt: 0,
 };
 
 const EXAMPLES = [
@@ -175,6 +179,9 @@ function updatePlaceholder() {
 }
 
 function placeCaretAfter(node) {
+  if (!node?.parentNode) {
+    return;
+  }
   const selection = window.getSelection();
   if (!selection) {
     return;
@@ -409,6 +416,8 @@ function hidePopup() {
   els.popup.hidden = true;
   els.popup.style.left = "";
   els.popup.style.top = "";
+  els.popup.style.maxHeight = "";
+  els.popup.style.maxWidth = "";
   els.candidates.replaceChildren();
   els.popupReading.textContent = "";
   els.popupCount.textContent = "";
@@ -426,27 +435,60 @@ function positionPopup() {
     }
     const caret = state.compositionEl.getBoundingClientRect();
     const bench = els.workbench.getBoundingClientRect();
-    const box = els.popup.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const vvTop = vv?.offsetTop ?? 0;
+    const vvLeft = vv?.offsetLeft ?? 0;
+    const vvBottom = vvTop + (vv?.height ?? window.innerHeight);
+    const vvRight = vvLeft + (vv?.width ?? window.innerWidth);
     const gap = 8;
     const pad = 8;
 
+    // Measure the menu at its natural size before constraining it to the
+    // remaining visual viewport.  `vh` does not shrink when a soft keyboard
+    // opens (especially on iOS), so it cannot be used for this calculation.
+    const previousMaxHeight = els.popup.style.maxHeight;
+    els.popup.style.maxHeight = "none";
+    els.popup.style.maxWidth = "none";
+    const natural = els.popup.getBoundingClientRect();
+    const maxWidth = Math.max(
+      200,
+      Math.min(400, vvRight - vvLeft - pad * 2)
+    );
+    els.popup.style.maxWidth = `${Math.round(maxWidth)}px`;
+    const sized = els.popup.getBoundingClientRect();
+    els.popup.style.maxHeight = previousMaxHeight;
+
+    const desiredHeight = sized.height;
+    const width = sized.width;
+    const spaceBelow = Math.max(0, vvBottom - caret.bottom - gap - pad);
+    const spaceAbove = Math.max(0, caret.top - vvTop - gap - pad);
+    const fitsBelow = desiredHeight <= spaceBelow;
+    const fitsAbove = desiredHeight <= spaceAbove;
+    const placement =
+      !fitsBelow && (fitsAbove || spaceAbove > spaceBelow)
+        ? "above"
+        : "below";
+    const available = placement === "above" ? spaceAbove : spaceBelow;
+    const maxHeight = Math.max(0, Math.min(desiredHeight, available));
+    els.popup.style.maxHeight = `${Math.floor(maxHeight)}px`;
+
+    const finalBox = els.popup.getBoundingClientRect();
+    const height = Math.min(maxHeight, finalBox.height || maxHeight);
+
+    let top =
+      placement === "above"
+        ? caret.top - bench.top - height - gap
+        : caret.bottom - bench.top + gap;
+    const minTop = vvTop - bench.top + pad;
+    const maxTop = vvBottom - bench.top - height - pad;
+    top = Math.min(Math.max(top, minTop), Math.max(minTop, maxTop));
+
     let left = caret.left - bench.left;
-    left = Math.max(pad, Math.min(left, bench.width - box.width - pad));
+    const minLeft = vvLeft - bench.left + pad;
+    const maxLeft = vvRight - bench.left - width - pad;
+    left = Math.min(Math.max(left, minLeft), Math.max(minLeft, maxLeft));
 
-    let top = caret.bottom - bench.top + gap;
-    const viewportTop = window.visualViewport?.offsetTop ?? 0;
-    const viewportBottom =
-      viewportTop + (window.visualViewport?.height ?? window.innerHeight);
-    const spaceBelow = viewportBottom - caret.bottom;
-    const spaceAbove = caret.top - viewportTop;
-    if (box.height + gap > spaceBelow && spaceAbove > spaceBelow) {
-      top = caret.top - bench.top - box.height - gap;
-      els.popup.dataset.placement = "above";
-    } else {
-      els.popup.dataset.placement = "below";
-    }
-    top = Math.max(pad, top);
-
+    els.popup.dataset.placement = placement;
     els.popup.style.left = `${Math.round(left)}px`;
     els.popup.style.top = `${Math.round(top)}px`;
   });
@@ -536,7 +578,13 @@ function renderCandidates() {
     button.addEventListener("mousedown", (event) => {
       event.preventDefault();
     });
-    button.addEventListener("click", () => commitIndex(index));
+    button.addEventListener("click", () => {
+      // While the system IME is still composing, its text is about to be
+      // merged into the composition.  Tapping a stale row would corrupt it.
+      if (!state.nativeComposing) {
+        commitIndex(index);
+      }
+    });
 
     const number = document.createElement("span");
     number.className = "candidate-number";
@@ -932,7 +980,11 @@ function backspaceComposition() {
 }
 
 function onKeyDown(event) {
-  if (event.target !== els.output || event.isComposing) {
+  if (
+    event.target !== els.output ||
+    event.isComposing ||
+    state.nativeComposing
+  ) {
     return;
   }
   if (
@@ -951,6 +1003,23 @@ function onKeyDown(event) {
 
   const key = event.key;
   const hasComposition = Boolean(state.compositionEl && state.composition);
+  if (
+    key !== " " &&
+    key !== "Enter" &&
+    (key.length === 1 ||
+      [
+        "Backspace",
+        "Escape",
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "PageUp",
+        "PageDown",
+      ].includes(key))
+  ) {
+    state.afterConversionAt = 0;
+  }
 
   if (state.finished) {
     if (key === " " || key === "Enter") {
@@ -976,12 +1045,20 @@ function onKeyDown(event) {
 
     if (key === " ") {
       event.preventDefault();
+      if (Date.now() - state.afterConversionAt < 500) {
+        state.afterConversionAt = 0;
+        return;
+      }
       commitSelectedCandidate();
       return;
     }
 
     if (key === "Enter") {
       event.preventDefault();
+      if (Date.now() - state.afterConversionAt < 500) {
+        state.afterConversionAt = 0;
+        return;
+      }
       commitRawComposition();
       return;
     }
@@ -1088,8 +1165,349 @@ function onPaste(event) {
   insertTextAtCaret(text);
 }
 
+/* ── 手機軟鍵盤橋接 ───────────────────────────────────────── */
+
+function isHakkaComposing() {
+  return Boolean(state.compositionEl?.isConnected && state.composition);
+}
+
+function isLatinWord(text) {
+  return /^[a-zA-Z\s]+$/.test(text) && /[a-zA-Z]/.test(text);
+}
+
+function feedMobileInput(text) {
+  const normalized = normalizeInput(text);
+  if (!normalized) {
+    return;
+  }
+  if (isHakkaComposing()) {
+    state.composition = normalizeInput(`${state.composition}${normalized}`);
+    state.preedit = state.composition;
+    state.remainderDirty = true;
+    state.finished = false;
+    state.selected = 0;
+    updateComposition();
+    return;
+  }
+  startComposition(normalized);
+}
+
+function removeTrailingText(text) {
+  if (!text) {
+    return false;
+  }
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount) {
+    return false;
+  }
+  const range = selection.getRangeAt(0);
+  if (!els.output.contains(range.startContainer)) {
+    return false;
+  }
+  if (!range.collapsed) {
+    const selected = range.toString();
+    if (selected !== text && selected.trim() !== text.trim()) {
+      return false;
+    }
+    range.deleteContents();
+    return true;
+  }
+  let node = range.startContainer;
+  let offset = range.startOffset;
+  if (node.nodeType !== Node.TEXT_NODE) {
+    // The caret can sit at an element boundary after a native insertion.
+    // Only inspect a direct text-node sibling; never descend into the
+    // composition span or other IME markup.
+    const previous = node.childNodes?.[offset - 1];
+    if (previous?.nodeType !== Node.TEXT_NODE) {
+      return false;
+    }
+    node = previous;
+    offset = previous.data.length;
+  }
+  if (offset < text.length) {
+    return false;
+  }
+  if (node.data.slice(offset - text.length, offset) !== text) {
+    return false;
+  }
+  node.deleteData(offset - text.length, text.length);
+  const after = document.createRange();
+  after.setStart(node, offset - text.length);
+  after.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(after);
+  return true;
+}
+
+function textOffsetOfPoint(node, offset) {
+  const range = document.createRange();
+  range.selectNodeContents(els.output);
+  range.setEnd(node, offset);
+  return range.toString().length;
+}
+
+function rangeFromTextOffsets(start, end) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+    return null;
+  }
+  const walker = document.createTreeWalker(els.output, NodeFilter.SHOW_TEXT);
+  let position = 0;
+  let startNode = null;
+  let startOffset = 0;
+  let endNode = null;
+  let endOffset = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const next = position + node.data.length;
+    if (!startNode && start >= position && start <= next) {
+      startNode = node;
+      startOffset = start - position;
+    }
+    if (!endNode && end >= position && end <= next) {
+      endNode = node;
+      endOffset = end - position;
+    }
+    if (startNode && endNode) {
+      break;
+    }
+    position = next;
+  }
+  if (!startNode || !endNode) {
+    return null;
+  }
+  const range = document.createRange();
+  range.setStart(startNode, startOffset);
+  range.setEnd(endNode, endOffset);
+  return range;
+}
+
+function removeNativeComposition(raw, startOffset) {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount) {
+    return false;
+  }
+  const endRange = selection.getRangeAt(0);
+  if (!els.output.contains(endRange.startContainer)) {
+    return false;
+  }
+
+  if (Number.isFinite(startOffset)) {
+    try {
+      const endOffset = textOffsetOfPoint(
+        endRange.endContainer,
+        endRange.endOffset
+      );
+      const removal = rangeFromTextOffsets(startOffset, endOffset);
+      const removed = removal?.toString() ?? "";
+      const normalizedRemoved = normalizeInput(removed);
+      const normalizedRaw = normalizeInput(raw);
+      if (
+        removal &&
+        (removed === raw ||
+          removed.trim() === raw.trim() ||
+          // Some IMEs briefly insert a duplicate or prefix character while
+          // composing.  The whole range is still native composition text
+          // starting at the recorded caret, so it is safe to remove it.
+          (isLatinWord(removed) && normalizedRemoved.endsWith(normalizedRaw)))
+      ) {
+        removal.deleteContents();
+        return true;
+      }
+    } catch {
+      // Fall back to the caret-based removal below.
+    }
+  }
+  return removeTrailingText(raw);
+}
+
+function onCompositionStart(event) {
+  if (event.target !== els.output) {
+    return;
+  }
+  state.nativeComposing = true;
+  state.nativeStartOffset = null;
+  if (state.mode !== "hakka" || state.loading) {
+    return;
+  }
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount) {
+    return;
+  }
+  const range = selection.getRangeAt(0);
+  if (!els.output.contains(range.startContainer)) {
+    return;
+  }
+  try {
+    state.nativeStartOffset = textOffsetOfPoint(
+      range.startContainer,
+      range.startOffset
+    );
+  } catch {
+    state.nativeStartOffset = null;
+  }
+}
+
+function onCompositionEnd(event) {
+  if (event.target !== els.output) {
+    return;
+  }
+  if (!state.nativeComposing && !Number.isFinite(state.nativeStartOffset)) {
+    return;
+  }
+  const startOffset = state.nativeStartOffset;
+  state.nativeComposing = false;
+  state.nativeStartOffset = null;
+  if (state.mode !== "hakka" || state.loading) {
+    return;
+  }
+
+  const raw = event.data ?? "";
+  const normalized = normalizeInput(raw);
+  // Let the system IME's non-Latin commits (or a cancelled composition)
+  // behave as native text.
+  if (!isLatinWord(raw) || !normalized) {
+    return;
+  }
+
+  state.bridging = true;
+  const removedOk = removeNativeComposition(raw, startOffset);
+  if (removedOk) {
+    feedMobileInput(normalized);
+    // The IME often follows a commit with a space or Return.  Consume the
+    // first one so that pressing Space once converts the romanisation and
+    // shows the candidate menu, instead of immediately committing a
+    // candidate the user has not seen yet.
+    state.afterConversionAt = Date.now();
+  }
+  state.bridging = false;
+}
+
+function onBeforeInput(event) {
+  if (event.target !== els.output) {
+    return;
+  }
+  if (state.nativeComposing) {
+    // The system IME owns text editing while its composition is active.
+    return;
+  }
+  if (state.mode !== "hakka" || state.loading) {
+    return;
+  }
+  const type = event.inputType;
+  const data = event.data ?? "";
+  const composing = isHakkaComposing();
+
+  if (type === "insertCompositionText") {
+    // Not cancelable; the compositionend bridge handles it.
+    return;
+  }
+
+  if (!event.cancelable) {
+    // The input event fallback below can still recover plain letters and
+    // spaces, but there is no point in mutating state for a native edit we
+    // cannot cancel.
+    return;
+  }
+
+  if (type === "insertText") {
+    if (data === " ") {
+      if (composing) {
+        event.preventDefault();
+        if (Date.now() - state.afterConversionAt < 500) {
+          state.afterConversionAt = 0;
+          return;
+        }
+        commitSelectedCandidate();
+      }
+      return;
+    }
+
+    if (/^[1-9]$/.test(data) && composing) {
+      event.preventDefault();
+      const position = Number(data) - 1;
+      if (position < PAGE_SIZE) {
+        const index = currentPage() * PAGE_SIZE + position;
+        if (index < state.candidates.length) {
+          commitIndex(index);
+        }
+      }
+      return;
+    }
+
+    if (isLatinWord(data)) {
+      event.preventDefault();
+      state.afterConversionAt = 0;
+      feedMobileInput(data);
+      return;
+    }
+
+    if (PUNCTUATION.has(data) && composing) {
+      event.preventDefault();
+      commitComposition(selectedCommitText());
+      insertTextAtCaret(PUNCTUATION.get(data));
+      return;
+    }
+    return;
+  }
+
+  if (type === "deleteContentBackward" && composing) {
+    event.preventDefault();
+    backspaceComposition();
+    return;
+  }
+
+  if (
+    (type === "insertLineBreak" || type === "insertParagraph") &&
+    composing
+  ) {
+    event.preventDefault();
+    if (Date.now() - state.afterConversionAt < 500) {
+      state.afterConversionAt = 0;
+      return;
+    }
+    commitRawComposition();
+  }
+}
+
+function onInput(event) {
+  updatePlaceholder();
+  if (state.mode !== "hakka" || state.loading) {
+    return;
+  }
+  if (state.nativeComposing || state.bridging) {
+    return;
+  }
+  const type = event.inputType;
+  const data = event.data ?? "";
+  if (type === "insertCompositionText") {
+    return;
+  }
+  if (type === "insertText" && data && isLatinWord(data)) {
+    // Some mobile browsers do not fire a cancelable beforeinput for text
+    // insertion.  Remove the just-inserted text and route it to the IME.
+    if (removeTrailingText(data)) {
+      state.afterConversionAt = 0;
+      feedMobileInput(data);
+    }
+    return;
+  }
+  if (type === "insertText" && data === " " && isHakkaComposing()) {
+    if (removeTrailingText(data)) {
+      if (Date.now() - state.afterConversionAt < 500) {
+        state.afterConversionAt = 0;
+        return;
+      }
+      commitSelectedCandidate();
+    }
+  }
+}
+
 function onSelectionChange() {
-  if (!state.compositionEl) {
+  if (state.nativeComposing || state.bridging) {
+    return;
+  }
+  if (!state.compositionEl?.isConnected) {
     return;
   }
   const selection = window.getSelection();
@@ -1189,9 +1607,12 @@ function retryLoad() {
 function wireEvents() {
   els.output.addEventListener("keydown", onKeyDown);
   els.output.addEventListener("paste", onPaste);
-  els.output.addEventListener("input", updatePlaceholder);
+  els.output.addEventListener("beforeinput", onBeforeInput);
+  els.output.addEventListener("compositionstart", onCompositionStart);
+  els.output.addEventListener("compositionend", onCompositionEnd);
+  els.output.addEventListener("input", onInput);
   els.output.addEventListener("pointerdown", () => {
-    if (state.compositionEl) {
+    if (state.compositionEl && !state.nativeComposing) {
       commitComposition(selectedCommitText());
     }
   });
@@ -1271,8 +1692,8 @@ function wireEvents() {
   });
 
   els.clear.addEventListener("click", () => {
-    els.output.replaceChildren();
     cancelComposition({ focus: false });
+    els.output.replaceChildren();
     updatePlaceholder();
     els.output.focus({ preventScroll: true });
     placeCaretAtEnd(els.output);
