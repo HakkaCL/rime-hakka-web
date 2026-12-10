@@ -59,14 +59,17 @@ const state = {
   afterConversionAt: 0,
 };
 
+// Han segmentation is fixed so the reading does not drift between dialects.
+// Each word is looked up in the active dialect's dictionary; compounds that
+// the dialect lacks fall back to their components.
 const EXAMPLES = [
-  { han: "𠊎係客家人", input: "ngai he hag ga ngin" },
-  { han: "日頭月光", input: "ngid teu ngied gong" },
-  { han: "食飯", input: "sid fan" },
-  { han: "發夢", input: "bod mung" },
-  { han: "歐洲", input: "eu ziu" },
-  { han: "客家話", input: "hag ga va" },
-  { han: "分數", input: "fun su" },
+  { han: "𠊎係客家人", words: ["𠊎", "係", "客家人"] },
+  { han: "日頭月光", words: ["日頭", "月光"] },
+  { han: "食飯", words: ["食飯"] },
+  { han: "發夢", words: ["發夢"] },
+  { han: "歐洲", words: ["歐洲"] },
+  { han: "客家話", words: ["客家話"] },
+  { han: "分數", words: ["分數"] },
 ];
 
 const PUNCTUATION = new Map([
@@ -818,6 +821,7 @@ async function loadDialect(dialectId) {
   els.dialect.value = dialect.id;
   els.retry.hidden = true;
   setStatus(`載入 ${dialect.shortName ?? dialect.name}…`);
+  renderExamples();
   renderAll();
 
   try {
@@ -876,6 +880,7 @@ async function loadDialect(dialectId) {
   } finally {
     state.loading = false;
     els.dialect.disabled = false;
+    renderExamples();
     renderAll();
   }
 }
@@ -1539,17 +1544,30 @@ function revealWorkbench() {
 
 function renderExamples() {
   els.examples.replaceChildren();
+  if (!state.engine || state.loading) {
+    return;
+  }
   for (const example of EXAMPLES) {
+    const resolved = state.engine.spellingsForText(example.han, {
+      words: example.words,
+    });
+    if (!resolved?.input) {
+      continue;
+    }
+    const spelling = resolved.input;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "example";
+    button.title = resolved.reading
+      ? `${example.han} · ${resolved.reading}`
+      : example.han;
     button.addEventListener("click", () => {
       if (state.mode !== "hakka") {
         setMode("hakka");
       }
       els.output.focus({ preventScroll: true });
       placeCaretAtEnd(els.output);
-      startComposition(example.input);
+      startComposition(spelling);
       revealWorkbench();
     });
 
@@ -1559,7 +1577,7 @@ function renderExamples() {
 
     const input = document.createElement("span");
     input.className = "example-input";
-    input.textContent = example.input;
+    input.textContent = spelling;
 
     button.append(han, input);
     els.examples.append(button);

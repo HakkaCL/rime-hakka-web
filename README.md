@@ -21,6 +21,7 @@ dictionaries and grammar models from
 - 跟隨光標的候選窗；候選附 H++ 帶調讀音，支援 `Space`/數字鍵/滑鼠選字。
 - 手機軟鍵盤橋接：接上 system IME 的 composition，提交客拼後顯示候選；
   觸屏可點選、翻頁，候選窗會避開軟鍵盤與螢幕邊界。
+- 「試一句」標音跟隨方言切換，由目前詞庫反查；該方言缺詞時示例自動隱藏。
 - `.gram` 語法模型：解析 `Rime::Grammar/1.0`、Octagram 打分與 Rime 的
   top-7 `Poet` beam search，可切換「智慧整句」。
 - 縮寫與拼寫 credibility：全拼優先；`zzz` 等縮寫輸入仍可正常組字。
@@ -122,7 +123,8 @@ packages/engine：解析 → 切分 → Viterbi / 候選
 - 移動端軟鍵盤已接上 system IME 的 composition 橋接：系統輸入法提交客拼
   （空白/Enter/候選）後，會轉入內建候選菜單；系統組字期間不會實時更新候選。
   實際行為仍建議在 Gboard 與 iOS 鍵盤上驗證。
-- 示例以惠陽腔為準；罕用字（如 `𠊎`）依賴系統 CJK 字型。
+- 示例標音會跟隨所選方言；方言詞庫缺詞時該示例會隱藏。罕用字（如 `𠊎`）
+  依賴系統 CJK 字型。
 
 ## 授權與致謝
 

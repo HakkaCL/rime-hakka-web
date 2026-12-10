@@ -8,6 +8,7 @@
 
 import { parseDictionary } from "./data.js";
 import { createGrammar } from "./grammar.js";
+import { buildTextIndex, spellingsForText } from "./reverse.js";
 import { parseSpellingMeta } from "./spellings.js";
 import { buildSyllableEdges, normalizeInput } from "./segment.js";
 import {
@@ -60,6 +61,13 @@ export function createEngine(config) {
     useGrammar: Boolean(grammar) && (config.useGrammar ?? true),
     precedingText: "",
   };
+  let textIndex = null;
+  const getTextIndex = () => {
+    if (!textIndex) {
+      textIndex = buildTextIndex(dictionary);
+    }
+    return textIndex;
+  };
 
   return {
     dictionary,
@@ -100,6 +108,14 @@ export function createEngine(config) {
     },
     formatSentence(path) {
       return formatSentence(dictionary, path);
+    },
+    spellingsForText(text, lookupOptions = {}) {
+      return spellingsForText(
+        dictionary,
+        getTextIndex(),
+        text,
+        lookupOptions
+      );
     },
   };
 }

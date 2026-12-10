@@ -232,6 +232,34 @@ test("abbreviations work with spelling credibility", () => {
   );
 });
 
+test("reverse lookup follows the active dialect", async () => {
+  const phrase = engine.spellingsForText("𠊎係客家人", {
+    words: ["𠊎", "係", "客家人"],
+  });
+  assert.equal(phrase.input, "ngai he hag ga ngin");
+  assert.equal(phrase.reading, "ngai2 he5 hag7 ga1 ngin2");
+  assert.equal(
+    phrase.words.map((word) => word.text).join(""),
+    "𠊎係客家人"
+  );
+
+  const dream = engine.spellingsForText("發夢", { words: ["發夢"] });
+  assert.equal(dream.input, "bod mung");
+  assert.equal(dream.reading, "bod7 mung5");
+
+  const compound = engine.spellingsForText("客家人", { words: ["客家人"] });
+  assert.equal(compound.input, "hag ga ngin");
+  assert.equal(engine.spellingsForText("𠊎A"), null);
+
+  const meixianBytes = await readFile(`${dataDir}/hakka_meixian.bin`);
+  const meixian = createEngine({ data: meixianBytes });
+  const meixianPhrase = meixian.spellingsForText("𠊎係客家人", {
+    words: ["𠊎", "係", "客家人"],
+  });
+  assert.equal(meixianPhrase.input, "nga he hag ga ngin");
+  assert.equal(meixian.spellingsForText("發夢", { words: ["發夢"] }), null);
+});
+
 test("checksum rejects corrupted data", async () => {
   const bytes = await readFile(dataPath);
   const corrupted = new Uint8Array(bytes);

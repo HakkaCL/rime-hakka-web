@@ -71,6 +71,10 @@ scoring; with grammar enabled the sentence decoder follows Rime's top-7
   - `.setPrecedingText(string)` — optional context for the grammar model
   - `.formatReading(bucketId, entry)`
   - `.formatSentence(path)`
+  - `.spellingsForText(text, { words? })` → `{ input, reading, words } |
+    null`; reverse lookup for the active dialect. `words` is an optional
+    preferred Han segmentation; compounds missing from the dialect fall back
+    to their components.
 - Low-level: `buildSyllableEdges`, `buildBucketTrie`, `analyze`, `formatReading`.
 
 ## Status
