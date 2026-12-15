@@ -281,7 +281,11 @@ test("reverse lookup follows the active dialect", async () => {
     words: ["𠊎", "係", "客家人"],
   });
   assert.equal(meixianPhrase.input, "nga he hag ga ngin");
-  assert.equal(meixian.spellingsForText("發夢", { words: ["發夢"] }), null);
+  // Meixian (with 1995 dual-source lexicon) attests 發夢 as bod7 mu5 (vs. Huiyang bod7 mung5).
+  const meixianDream = meixian.spellingsForText("發夢", { words: ["發夢"] });
+  assert.equal(meixianDream.input, "bod mu");
+  assert.equal(meixianDream.reading, "bod7 mu5");
+  assert.equal(meixian.spellingsForText("𠊎A", { words: ["𠊎A"] }), null);
 });
 
 test("checksum rejects corrupted data", async () => {
