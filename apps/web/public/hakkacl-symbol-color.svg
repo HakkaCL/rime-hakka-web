@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">HakkaCL Symbol</title>
+  <g id="symbol">
+  <path fill="#1C365B" d="M24 24 H92 V52 H56 V204 H92 V232 H24 Z"/>
+  <path fill="#1C365B" d="M164 24 H232 V232 H164 V204 H200 V52 H164 Z"/>
+  <path fill="#C8523F" d="M72 130 H106.2 L138.2 98 H184 V126 H149.8 L117.8 158 H72 Z"/>
+  </g>
+</svg>

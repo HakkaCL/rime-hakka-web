@@ -1,0 +1,14 @@
+{
+  "name": "客家話輸入法 · 線上試打｜HakkaCL",
+  "short_name": "客語輸入法",
+  "description": "客家話輸入法網頁版：免安裝試打十腔客家話，支援擴展客拼、聲調提示與智慧整句。",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F6F1E7",
+  "theme_color": "#1C365B",
+  "icons": [
+    { "src": "./android-chrome-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./android-chrome-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

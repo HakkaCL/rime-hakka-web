@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">HakkaCL Symbol (Dark Mode)</title>
+  <g id="symbol">
+  <path fill="#FFFFFF" d="M25.1 25.1 H90.9 V50.9 H54.9 V205.1 H90.9 V230.9 H25.1 Z"/>
+  <path fill="#FFFFFF" d="M165.1 25.1 H230.9 V230.9 H165.1 V205.1 H201.1 V50.9 H165.1 Z"/>
+  <path fill="#E06D58" d="M72 130 H106.2 L138.2 98 H184 V126 H149.8 L117.8 158 H72 Z"/>
+  </g>
+</svg>

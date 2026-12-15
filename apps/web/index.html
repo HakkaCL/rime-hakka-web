@@ -8,10 +8,12 @@
       content="客家話輸入法網頁版：免安裝試打標準惠陽腔，支援 H++ 聲調提示與現代詞增補。"
     />
     <title>客家話輸入法 · 線上試打｜Hakka IME</title>
-    <link
-      rel="icon"
-      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%224%22 fill=%22%23a63a2b%22/><text x=%2232%22 y=%2246%22 font-size=%2238%22 text-anchor=%22middle%22 fill=%22%23f6f1e7%22 font-family=%22serif%22>客</text></svg>"
-    />
+    <meta name="theme-color" content="#1C365B" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon-180.png" />
+    <link rel="manifest" href="./site.webmanifest" />
   </head>
   <body>
     <a class="skip-link" href="#output">跳至輸入區</a>
@@ -19,7 +21,10 @@
     <div class="page">
       <header class="topbar">
         <div class="brand">
-          <span class="seal" aria-hidden="true">客</span>
+          <picture class="brand-mark" aria-hidden="true">
+            <source media="(prefers-color-scheme: dark)" srcset="./hakkacl-symbol-on-dark.svg" />
+            <img src="./hakkacl-symbol-color.svg" alt="" width="40" height="40" />
+          </picture>
           <div class="brand-text">
             <h1>客家話輸入法</h1>
             <p>線上試打 · 免安裝</p>
