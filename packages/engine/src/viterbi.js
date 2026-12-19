@@ -8,6 +8,7 @@
  */
 
 import { buildSyllableEdges } from "./segment.js";
+import { buildTypoSyllableEdges } from "./typo.js";
 
 /**
  * Build a trie over bucket syllable sequences.  The trie is built once per
@@ -319,38 +320,293 @@ function decodeGrammarSentence(dictionary, analysis, grammar, options = {}) {
   return { text, score: best.weight, path };
 }
 
+function collectTypoWordEdges(edges, length, trie, maxTypos) {
+  const wordEdges = Array.from({ length: length + 1 }, () => []);
+  for (let start = 0; start < length; start += 1) {
+    if (edges[start].length === 0) {
+      continue;
+    }
+    const best = new Map();
+    const stack = [[trie, start, 0, 0]];
+    while (stack.length > 0) {
+      const [node, position, credibility, typoCount] = stack.pop();
+      if (node.bucketId >= 0) {
+        const bucketKey = typoCount === 0 ? 0 : 1;
+        const key = `${position}:${node.bucketId}:${bucketKey}`;
+        const previous = best.get(key);
+        if (
+          !previous ||
+          typoCount < previous.typoCount ||
+          (typoCount === previous.typoCount &&
+            credibility > previous.credibility)
+        ) {
+          best.set(key, {
+            end: position,
+            bucketId: node.bucketId,
+            credibility,
+            typoCount,
+          });
+        }
+      }
+      const outgoing = edges[position];
+      if (!outgoing || outgoing.length === 0) {
+        continue;
+      }
+      for (const edge of outgoing) {
+        const nextTypos = typoCount + (edge.isTypo ? 1 : 0);
+        if (nextTypos > maxTypos) {
+          continue;
+        }
+        const child = node.children.get(edge.syllableId);
+        if (child) {
+          stack.push([
+            child,
+            edge.end,
+            credibility + (edge.credibility || 0),
+            nextTypos,
+          ]);
+        }
+      }
+    }
+    for (const item of best.values()) {
+      wordEdges[start].push([
+        item.end,
+        item.bucketId,
+        item.credibility,
+        item.typoCount,
+      ]);
+    }
+  }
+  return wordEdges;
+}
+
+/**
+ * Strict Two-Bucket (7 clean + 7 typo) 1-edit typo recovery decoder.
+ * Invoked only after exact full-input decoding fails, guaranteeing zero clean degradation.
+ */
+export function decodeTwoBucketTypoSentence(
+  dictionary,
+  trie,
+  input,
+  grammar,
+  options = {}
+) {
+  const typoIndex = options.typoIndex ?? null;
+  if (!typoIndex) {
+    return null;
+  }
+  const includeCommon = options.includeCommon ?? true;
+  const useGrammar = Boolean(grammar) && (options.useGrammar ?? true);
+  const { normalized, length, edges } = buildTypoSyllableEdges(
+    input,
+    dictionary.variants,
+    dictionary.maxVariantLength,
+    typoIndex,
+    dictionary.spellings ?? null
+  );
+  if (length === 0 || edges[0].length === 0) {
+    return null;
+  }
+  const maxTypos = length < 14 ? 1 : 2;
+  const wordEdges = collectTypoWordEdges(edges, length, trie, maxTypos);
+  if (wordEdges[0].length === 0) {
+    return null;
+  }
+
+  const BUCKET_BEAM = 7;
+  // Each position stores two separate buckets: clean (typoCount === 0) and typo (typoCount > 0)
+  const cleanStates = new Map();
+  const typoStates = new Map();
+  const empty = {
+    predecessor: null,
+    entry: null,
+    start: 0,
+    end: 0,
+    weight: 0,
+    typoCount: 0,
+  };
+  cleanStates.set(0, new Map([["", empty]]));
+
+  const pushState = (pos, textKey, cand) => {
+    const store = cand.typoCount === 0 ? cleanStates : typoStates;
+    let bucket = store.get(pos);
+    if (!bucket) {
+      bucket = new Map();
+      store.set(pos, bucket);
+    }
+    const existing = bucket.get(textKey);
+    if (!existing || cand.weight > existing.weight) {
+      bucket.set(textKey, cand);
+    }
+  };
+
+  for (let start = 0; start < length; start += 1) {
+    const we = wordEdges[start];
+    if (!we || we.length === 0) {
+      continue;
+    }
+    const cMap = cleanStates.get(start);
+    const tMap = typoStates.get(start);
+    const active = [];
+    if (cMap && cMap.size > 0) {
+      active.push(
+        ...Array.from(cMap.values())
+          .sort((a, b) => b.weight - a.weight)
+          .slice(0, BUCKET_BEAM)
+      );
+    }
+    if (tMap && tMap.size > 0) {
+      active.push(
+        ...Array.from(tMap.values())
+          .sort((a, b) => b.weight - a.weight)
+          .slice(0, BUCKET_BEAM)
+      );
+    }
+    if (active.length === 0) {
+      continue;
+    }
+    for (const candidate of active) {
+      const context = candidate.entry
+        ? candidate.predecessor?.entry
+          ? candidate.predecessor.entry.text + candidate.entry.text
+          : candidate.entry.text
+        : "";
+      for (const [end, bucketId, credibility, edgeTypos] of we) {
+        const nextTypos = candidate.typoCount + edgeTypos;
+        if (nextTypos > maxTypos) {
+          continue;
+        }
+        const bucket = dictionary.buckets[bucketId];
+        const isRear = end === length;
+        for (const entry of bucket.entries) {
+          if (!includeCommon && entry.isCommon) {
+            continue;
+          }
+          const text = dictionary.texts[entry.textId];
+          const gScore = useGrammar
+            ? grammar.query(context, text, isRear)
+            : K_GRAMMAR_PENALTY;
+          const weight =
+            candidate.weight +
+            Math.log(Math.max(1, entry.weight)) -
+            K_LOG_TOTAL +
+            credibility +
+            gScore;
+          pushState(end, useGrammar ? text : "", {
+            predecessor: candidate,
+            entry: { bucketId, entry, text },
+            start,
+            end,
+            weight,
+            typoCount: nextTypos,
+          });
+          if (!useGrammar) {
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  const finalC = cleanStates.get(length);
+  const finalT = typoStates.get(length);
+  let best = null;
+  for (const m of [finalC, finalT]) {
+    if (!m) {
+      continue;
+    }
+    for (const line of m.values()) {
+      if (!best || line.weight > best.weight) {
+        best = line;
+      }
+    }
+  }
+  if (!best || best.typoCount === 0) {
+    return null;
+  }
+
+  const lines = [];
+  for (let cursor = best; cursor && cursor.entry; cursor = cursor.predecessor) {
+    lines.push(cursor);
+  }
+  lines.reverse();
+
+  let text = "";
+  const path = [];
+  for (const line of lines) {
+    text += line.entry.text;
+    path.push({
+      start: line.start,
+      end: line.end,
+      bucketId: line.entry.bucketId,
+      entry: line.entry.entry,
+    });
+  }
+  return {
+    text,
+    score: best.weight,
+    path,
+    typoCount: best.typoCount,
+    normalized,
+    isTypoRecovered: true,
+  };
+}
+
 /**
  * Decode an input string to the best sentence.
  *
  * @param {object} dictionary
  * @param {object} trie
  * @param {string} input
- * @param {{includeCommon?: boolean}} [options]
+ * @param {{includeCommon?: boolean, typoRecovery?: boolean, typoIndex?: object|null}} [options]
  * @returns {{text: string, score: number, path: any[]} | null}
  */
 export function decode(dictionary, trie, input, options = {}) {
   const includeCommon = options.includeCommon ?? true;
   const analysis = analyze(dictionary, trie, input);
-  if (analysis.length === 0 || analysis.wordEdges[0].length === 0) {
-    return null;
-  }
   const useGrammar = Boolean(options.grammar) && (options.useGrammar ?? true);
-  if (useGrammar) {
-    return decodeGrammarSentence(dictionary, analysis, options.grammar, {
-      ...options,
-      includeCommon,
-    });
+  let exactResult = null;
+  if (analysis.length > 0 && analysis.wordEdges[0].length > 0) {
+    if (useGrammar) {
+      exactResult = decodeGrammarSentence(dictionary, analysis, options.grammar, {
+        ...options,
+        includeCommon,
+      });
+    } else {
+      const { states } = decodeStates(dictionary, analysis, includeCommon);
+      const finalState = states[analysis.length];
+      if (finalState) {
+        exactResult = {
+          text: finalState.text,
+          score: finalState.score,
+          path: reconstructPath(finalState),
+        };
+      }
+    }
   }
-  const { states } = decodeStates(dictionary, analysis, includeCommon);
-  const finalState = states[analysis.length];
-  if (!finalState) {
-    return null;
+  if (exactResult) {
+    return exactResult;
   }
-  return {
-    text: finalState.text,
-    score: finalState.score,
-    path: reconstructPath(finalState),
-  };
+  if (options.typoRecovery && options.getTypoIndex) {
+    const typoIndex = options.typoIndex ?? options.getTypoIndex();
+    return decodeTwoBucketTypoSentence(
+      dictionary,
+      trie,
+      input,
+      useGrammar ? options.grammar : null,
+      { ...options, includeCommon, useGrammar, typoIndex }
+    );
+  }
+  if (options.typoRecovery && options.typoIndex) {
+    return decodeTwoBucketTypoSentence(
+      dictionary,
+      trie,
+      input,
+      useGrammar ? options.grammar : null,
+      { ...options, includeCommon, useGrammar }
+    );
+  }
+  return null;
 }
 
 /**
@@ -444,7 +700,7 @@ export function getCandidates(dictionary, trie, input, options = {}) {
   });
 
   const useGrammar = Boolean(options.grammar) && (options.useGrammar ?? true);
-  const sentence = useGrammar
+  let sentence = useGrammar
     ? words.length > 0
       ? null // Rime suppresses sentence-making when a full phrase is reliable
       : decodeGrammarSentence(dictionary, analysis, options.grammar, {
@@ -452,6 +708,26 @@ export function getCandidates(dictionary, trie, input, options = {}) {
           includeCommon,
         })
     : unigramSentence;
+  let typoRecovered = false;
+  if (
+    !sentence &&
+    words.length === 0 &&
+    options.typoRecovery &&
+    (options.typoIndex || options.getTypoIndex)
+  ) {
+    const typoIndex = options.typoIndex ?? options.getTypoIndex();
+    const recovered = decodeTwoBucketTypoSentence(
+      dictionary,
+      trie,
+      input,
+      useGrammar ? options.grammar : null,
+      { ...options, includeCommon, useGrammar, typoIndex }
+    );
+    if (recovered) {
+      sentence = recovered;
+      typoRecovered = true;
+    }
+  }
 
   // Candidate groups keyed by the first spelling.  Rime shows the exact
   // full-input words first, then homophones for the longest possible first
@@ -532,6 +808,7 @@ export function getCandidates(dictionary, trie, input, options = {}) {
     preedit,
     reach,
     hasExactMatch: words.length > 0,
+    typoRecovered,
   };
 }
 

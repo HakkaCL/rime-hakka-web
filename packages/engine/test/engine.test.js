@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import {
   buildSyllableEdges,
+  buildTypoIndex,
   createEngine,
   parseDictionary,
 } from "../src/index.js";
@@ -252,7 +253,7 @@ test("abbreviations work with spelling credibility", () => {
   assert.equal(result.preedit, "z z z");
   assert.equal(
     grammarEngine.candidates("ngaihezzz").sentence?.text,
-    "𠊎係紫質症"
+    "𠊎係中轉站"
   );
 });
 
@@ -293,4 +294,56 @@ test("checksum rejects corrupted data", async () => {
   const corrupted = new Uint8Array(bytes);
   corrupted[corrupted.length - 5] ^= 0xff;
   assert.throws(() => parseDictionary(corrupted), /checksum/i);
+});
+
+test("two-bucket strict typo recovery preserves clean inputs and recovers 1-edit unspaced typos", () => {
+  // Clean inputs produce identical outputs with typoRecovery enabled vs disabled
+  const cleanInputs = [
+    "ngai he hag ga ngin",
+    "ngaihehaggangin",
+    "ni tang ngo gong",
+    "sid fan",
+    "ngaihezzz",
+  ];
+  for (const inp of cleanInputs) {
+    const withTypo = grammarEngine.candidates(inp, { typoRecovery: true });
+    const noTypo = grammarEngine.candidates(inp, { typoRecovery: false });
+    assert.equal(withTypo.sentence?.text, noTypo.sentence?.text, inp);
+    assert.equal(withTypo.typoRecovered, false, inp);
+  }
+
+  // 1-edit unspaced typos where exact decode fails (`j` is non-canonical in Huiyang)
+  const typoCases = [
+    ["ngidteungiedgojg", "日頭月光"], // QWERTY substitution `j` adjacent to `n`
+    ["nitangngogojg", "你聽我講"],    // QWERTY substitution `j` adjacent to `n`
+  ];
+  for (const [inp, expected] of typoCases) {
+    const disabled = grammarEngine.candidates(inp, { typoRecovery: false });
+    assert.equal(disabled.sentence, null, `${inp} should fail without typoRecovery`);
+    const recovered = grammarEngine.candidates(inp, { typoRecovery: true });
+    assert.equal(recovered.typoRecovered, true, `${inp} should set typoRecovered`);
+    assert.equal(recovered.sentence?.text, expected, `${inp} recovered sentence`);
+    const dec = grammarEngine.decode(inp, { typoRecovery: true });
+    assert.equal(dec?.text, expected, `${inp} decode()`);
+    assert.equal(grammarEngine.decode(inp, { typoRecovery: false }), null, `${inp} decode() disabled`);
+  }
+
+  // Verify typo index covers deletion, transposition, and QWERTY substitution without shadowing exact keys
+  const idx = buildTypoIndex(grammarEngine.dictionary.variants);
+  assert.equal(idx.map.has("ngai"), false);
+  assert.ok(idx.map.has("gojg"));
+  assert.ok(idx.map.get("gojg").length > 0);
+
+  // Undecodable tail (`xxx`, 3-edit) still returns null sentence + prefix segments
+  const bad = grammarEngine.candidates("ngaihexxx", { typoRecovery: true });
+  assert.equal(bad.sentence, null);
+  assert.equal(bad.typoRecovered, false);
+  assert.equal(bad.segment?.spelling, "ngai");
+
+  // setTypoRecovery toggles default option cleanly
+  grammarEngine.setTypoRecovery(false);
+  assert.equal(grammarEngine.getOptions().typoRecovery, false);
+  assert.equal(grammarEngine.candidates("ngidteungiedgojg").sentence, null);
+  grammarEngine.setTypoRecovery(true);
+  assert.equal(grammarEngine.getOptions().typoRecovery, true);
 });

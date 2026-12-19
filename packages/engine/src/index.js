@@ -11,6 +11,7 @@ import { createGrammar } from "./grammar.js";
 import { buildTextIndex, spellingsForText } from "./reverse.js";
 import { parseSpellingMeta } from "./spellings.js";
 import { buildSyllableEdges, normalizeInput } from "./segment.js";
+import { buildTypoIndex } from "./typo.js";
 import {
   analyze,
   buildBucketTrie,
@@ -24,6 +25,7 @@ export {
   parseDictionary,
   createGrammar,
   buildSyllableEdges,
+  buildTypoIndex,
   normalizeInput,
   analyze,
   buildBucketTrie,
@@ -60,13 +62,21 @@ export function createEngine(config) {
     grammar,
     useGrammar: Boolean(grammar) && (config.useGrammar ?? true),
     precedingText: "",
+    typoRecovery: config.typoRecovery ?? true,
   };
   let textIndex = null;
+  let typoIndex = null;
   const getTextIndex = () => {
     if (!textIndex) {
       textIndex = buildTextIndex(dictionary);
     }
     return textIndex;
+  };
+  const getTypoIndex = () => {
+    if (!typoIndex) {
+      typoIndex = buildTypoIndex(dictionary.variants);
+    }
+    return typoIndex;
   };
 
   return {
@@ -77,12 +87,14 @@ export function createEngine(config) {
     decode(input, overrides = {}) {
       return decodeWithTrie(dictionary, trie, input, {
         ...options,
+        getTypoIndex,
         ...overrides,
       });
     },
     candidates(input, overrides = {}) {
       return getCandidatesWithTrie(dictionary, trie, input, {
         ...options,
+        getTypoIndex,
         ...overrides,
       });
     },
@@ -95,12 +107,16 @@ export function createEngine(config) {
     setPrecedingText(value) {
       options.precedingText = String(value ?? "");
     },
+    setTypoRecovery(value) {
+      options.typoRecovery = Boolean(value);
+    },
     getOptions() {
       return {
         includeCommon: options.includeCommon,
         maxCandidates: options.maxCandidates,
         useGrammar: options.useGrammar,
         hasGrammar: Boolean(grammar),
+        typoRecovery: options.typoRecovery,
       };
     },
     formatReading(bucketId, entry) {

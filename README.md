@@ -23,7 +23,9 @@ dictionaries and grammar models from
   觸屏可點選、翻頁，候選窗會避開軟鍵盤與螢幕邊界。
 - 「試一句」標音跟隨方言切換，由目前詞庫反查；該方言缺詞時示例自動隱藏。
 - `.gram` 語法模型：解析 `Rime::Grammar/1.0`、Octagram 打分與 Rime 的
-  top-7 `Poet` beam search，可切換「智慧整句」。
+  top-7 `Poet` beam search，可切換「智慧整句」（同步 `rime-hakka` **v0.2.4** 資料包）。
+- 雙桶嚴格 1-edit 拼寫糾錯（Two-Bucket Strict `7+7`）：僅在全句精確解碼失敗時觸發
+  漏打、相鄰易位與 QWERTY 鄰鍵置換恢復，零乾淨輸入退化，保留未解碼前綴候選。
 - 縮寫與拼寫 credibility：全拼優先；`zzz` 等縮寫輸入仍可正常組字。
 - 純前端運行，不上傳輸入內容；支援淺色/深色。
 

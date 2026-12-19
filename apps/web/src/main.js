@@ -708,7 +708,7 @@ function updateCandidates() {
   const result = state.engine.candidates(state.composition, {
     includeCommon: state.includeCommon,
     maxCandidates: 200,
-    precedingText: precedingTextForComposition(),
+    precedingText: "",
   });
   state.lastResult = result;
   state.preedit = result.preedit || state.composition;
