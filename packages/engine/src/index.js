@@ -6,12 +6,19 @@
  * same package can run in a Web Worker, Node, or an embedding host.
  */
 
+import {
+  codeSwitchCandidates,
+  hasCodeSwitchToken,
+  hasToneDigitQuery,
+  toneFilteredCandidates,
+} from "./codeswitch.js";
 import { parseDictionary } from "./data.js";
 import { createGrammar } from "./grammar.js";
 import { buildTextIndex, spellingsForText } from "./reverse.js";
 import { parseSpellingMeta } from "./spellings.js";
 import { buildSyllableEdges, normalizeInput } from "./segment.js";
 import { buildTypoIndex } from "./typo.js";
+import { DecayingUserCache } from "./userCache.js";
 import {
   analyze,
   buildBucketTrie,
@@ -26,6 +33,9 @@ export {
   createGrammar,
   buildSyllableEdges,
   buildTypoIndex,
+  DecayingUserCache,
+  hasCodeSwitchToken,
+  hasToneDigitQuery,
   normalizeInput,
   analyze,
   buildBucketTrie,
@@ -41,7 +51,11 @@ export {
  *   spellings?: object|string|ArrayBuffer|Uint8Array,
  *   includeCommon?: boolean,
  *   maxCandidates?: number,
- *   useGrammar?: boolean
+ *   useGrammar?: boolean,
+ *   typoRecovery?: boolean,
+ *   codeSwitch?: boolean,
+ *   toneFilter?: boolean,
+ *   useUserCache?: boolean
  * }} config
  */
 export function createEngine(config) {
@@ -56,6 +70,7 @@ export function createEngine(config) {
   const grammar = config.grammar
     ? createGrammar(config.grammar, config.grammarConfig)
     : null;
+  const userCache = new DecayingUserCache(config.userCacheOptions);
   const options = {
     includeCommon: config.includeCommon ?? true,
     maxCandidates: config.maxCandidates ?? 9,
@@ -63,6 +78,9 @@ export function createEngine(config) {
     useGrammar: Boolean(grammar) && (config.useGrammar ?? true),
     precedingText: "",
     typoRecovery: config.typoRecovery ?? true,
+    codeSwitch: config.codeSwitch ?? true,
+    toneFilter: config.toneFilter ?? true,
+    useUserCache: config.useUserCache ?? false,
   };
   let textIndex = null;
   let typoIndex = null;
@@ -79,24 +97,92 @@ export function createEngine(config) {
     return typoIndex;
   };
 
+  const runCandidates = (input, overrides = {}) => {
+    const merged = {
+      ...options,
+      getTypoIndex,
+      ...overrides,
+    };
+    merged.userCache =
+      merged.useUserCache && !userCache.isEmpty ? userCache : null;
+
+    if (
+      merged.codeSwitch &&
+      hasCodeSwitchToken(input, dictionary.variants)
+    ) {
+      return codeSwitchCandidates(input, dictionary.variants, (seg) =>
+        runCandidates(seg, { ...overrides, codeSwitch: false })
+      );
+    }
+    if (merged.toneFilter && hasToneDigitQuery(input)) {
+      return toneFilteredCandidates(
+        dictionary,
+        trie,
+        input,
+        merged,
+        (stripped, subOpts) => getCandidatesWithTrie(dictionary, trie, stripped, subOpts)
+      );
+    }
+    return getCandidatesWithTrie(dictionary, trie, input, merged);
+  };
+
+  const runDecode = (input, overrides = {}) => {
+    const merged = {
+      ...options,
+      getTypoIndex,
+      ...overrides,
+    };
+    merged.userCache =
+      merged.useUserCache && !userCache.isEmpty ? userCache : null;
+
+    if (
+      merged.codeSwitch &&
+      hasCodeSwitchToken(input, dictionary.variants)
+    ) {
+      const res = codeSwitchCandidates(input, dictionary.variants, (seg) =>
+        runCandidates(seg, { ...overrides, codeSwitch: false })
+      );
+      return res.sentence ? { ...res.sentence, codeSwitched: true } : null;
+    }
+    if (merged.toneFilter && hasToneDigitQuery(input)) {
+      const res = toneFilteredCandidates(
+        dictionary,
+        trie,
+        input,
+        merged,
+        (stripped, subOpts) => getCandidatesWithTrie(dictionary, trie, stripped, subOpts)
+      );
+      if (res.toneFiltered && res.words.length > 0 && res.hasExactMatch) {
+        const top = res.words[0];
+        return {
+          text: top.text,
+          score: top.sortScore,
+          path: [],
+          toneFiltered: true,
+        };
+      }
+      return res.sentence;
+    }
+    return decodeWithTrie(dictionary, trie, input, merged);
+  };
+
   return {
     dictionary,
     trie,
     grammar,
     hasGrammar: Boolean(grammar),
+    userCache,
     decode(input, overrides = {}) {
-      return decodeWithTrie(dictionary, trie, input, {
-        ...options,
-        getTypoIndex,
-        ...overrides,
-      });
+      return runDecode(input, overrides);
     },
     candidates(input, overrides = {}) {
-      return getCandidatesWithTrie(dictionary, trie, input, {
-        ...options,
-        getTypoIndex,
-        ...overrides,
-      });
+      return runCandidates(input, overrides);
+    },
+    observe(text) {
+      userCache.observe(text);
+    },
+    resetUserCache() {
+      userCache.reset();
     },
     setIncludeCommon(value) {
       options.includeCommon = Boolean(value);
@@ -110,6 +196,15 @@ export function createEngine(config) {
     setTypoRecovery(value) {
       options.typoRecovery = Boolean(value);
     },
+    setCodeSwitch(value) {
+      options.codeSwitch = Boolean(value);
+    },
+    setToneFilter(value) {
+      options.toneFilter = Boolean(value);
+    },
+    setUseUserCache(value) {
+      options.useUserCache = Boolean(value);
+    },
     getOptions() {
       return {
         includeCommon: options.includeCommon,
@@ -117,6 +212,9 @@ export function createEngine(config) {
         useGrammar: options.useGrammar,
         hasGrammar: Boolean(grammar),
         typoRecovery: options.typoRecovery,
+        codeSwitch: options.codeSwitch,
+        toneFilter: options.toneFilter,
+        useUserCache: options.useUserCache,
       };
     },
     formatReading(bucketId, entry) {

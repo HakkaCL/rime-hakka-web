@@ -55,7 +55,9 @@ variant map + spellings sidecar
 syllable edges (lattice) ──► bucket trie ──► word edges
    │
    ├── unigram Viterbi (no grammar)
-   └── .gram Octagram beam search (top-7 Poet beam)
+   ├── .gram Octagram beam search (top-7 Poet beam, optional DecayingUserCache bonus)
+   ├── Two-Bucket Strict (7+7) fallback (1-edit + Hakka phonological pairs on failure only)
+   └── guarded bypass paths: inline English literals & trailing tone-digit (1–8) filter
    ▼
 best sentence + paged candidate groups for the exact input
 ```
@@ -83,7 +85,7 @@ and the sentence layer adds either `log(1e-6)` per word (no grammar) or the `Oct
 - first-spelling candidate groups (`groups`) in Rime's longest-spelling-first order, and
 - a syllable-spaced `preedit` string.
 
-The host pages them 5 at a time, matching Rime's `menu/page_size`. Partial-input completion, correction, and user-dictionary learning remain deferred.
+The host pages them 5 at a time, matching Rime's `menu/page_size`. Opt-in session adaptation (`DecayingUserCache`, `decay=0.94`) precomputes `beta * log1p(count)` during `observe()` using integer code-point keys for zero-allocation unigram/bigram scoring inside `decodeGrammarSentence`. Inline English pass-through and trailing tone-digit (`1–8`) filtering run only when non-Hakka English tokens or trailing digits are present, bypassing clean lowercase Hakka inputs completely.
 
 ### Tone hints
 
@@ -103,9 +105,6 @@ The `.gram` file is a `Rime::Grammar/1.0` Darts double-array trie:
 
 ## Testing
 
-- **Unit**: binary parsing, segmentation, checksum rejection, candidate formatting.
-- **Parity**: the exporter writes `parity.json`; the Node engine must reproduce every expected string.
-- **Gold probes**: the 15 hand-verified Huiyang clauses, with and without the modern-word supplement.
-- **Future**: compare grammar scores and sentence outputs against desktop Rime on a generated test set.
-
-The current `rime-hakka/eval/results_canonical.json` baseline is from engine version 0.2.0 while the schema is 0.2.1. Parity fixtures are therefore generated from the current exported data, not from the stale canonical file; the data baseline should be refreshed separately.
+- **Unit**: binary parsing, segmentation, checksum rejection, candidate formatting, phonological typo fallback, guarded code-switching, tone-digit filtering, and opt-in session cache behavior.
+- **Parity**: the exporter writes `parity.json`; the Node engine reproduces every expected string.
+- **Gold probes**: hand-verified Huiyang clauses, with and without the modern-word supplement.

@@ -39,10 +39,38 @@ const QWERTY_ADJ = {
   m: "njk",
 };
 
+const PHONO_INITIAL_PAIRS = [
+  ["rh", "ng"],
+  ["ng", "rh"],
+  ["zh", "z"],
+  ["z", "zh"],
+  ["ch", "c"],
+  ["c", "ch"],
+  ["sh", "s"],
+  ["s", "sh"],
+  ["n", "l"],
+  ["l", "n"],
+  ["f", "v"],
+  ["v", "f"],
+];
+
+const PHONO_RIME_CODA_PAIRS = [
+  ["ed", "id"],
+  ["id", "ed"],
+  ["en", "in"],
+  ["in", "en"],
+  ["eu", "iu"],
+  ["iu", "eu"],
+  ["b", "p"],
+  ["d", "t"],
+  ["g", "k"],
+];
+
 export const TYPO_CREDIBILITY = -3.5;
 
 /**
- * Build a Map<typoSpelling, number[]> mapping 1-edit typo keys to canonical syllable IDs.
+ * Build a Map<typoSpelling, number[]> mapping 1-edit and Hakka phonological
+ * confusion typo keys to canonical syllable IDs.
  *
  * @param {Map<string, number[]>} variants
  * @returns {{ map: Map<string, number[]>, maxLength: number }}
@@ -70,6 +98,20 @@ export function buildTypoIndex(variants) {
 
   for (const [spelling, syllableIds] of variants.entries()) {
     const n = spelling.length;
+    // Hakka phonological confusion pairs (fallback-only, never shadows exact variants)
+    for (const [from, to] of PHONO_INITIAL_PAIRS) {
+      if (
+        spelling.startsWith(from) &&
+        !(from === "n" && spelling.startsWith("ng"))
+      ) {
+        add(to + spelling.slice(from.length), syllableIds);
+      }
+    }
+    for (const [from, to] of PHONO_RIME_CODA_PAIRS) {
+      if (spelling.endsWith(from) && n > from.length) {
+        add(spelling.slice(0, -from.length) + to, syllableIds);
+      }
+    }
     if (n < 3) {
       continue;
     }

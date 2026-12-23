@@ -289,6 +289,9 @@ function updateComposition() {
 function commitComposition(text) {
   const span = state.compositionEl;
   const value = text ?? selectedCommitText();
+  if (/\p{Script=Han}/u.test(value)) {
+    state.engine?.observe(value);
+  }
   if (!span || !span.isConnected) {
     state.compositionEl = null;
     state.composition = "";
@@ -337,6 +340,9 @@ function commitSegment(item) {
     return;
   }
   const spelling = item.spelling ?? state.composition.slice(0, item.segmentEnd);
+  if (/\p{Script=Han}/u.test(item.text)) {
+    state.engine?.observe(item.text);
+  }
   const textNode = document.createTextNode(item.text);
   const nextSpan = document.createElement("span");
   nextSpan.className = "compose-inline";
@@ -850,6 +856,7 @@ async function loadDialect(dialectId) {
       grammarConfig: dialect.grammar?.config,
       includeCommon: state.includeCommon,
       useGrammar: state.grammarEnabled,
+      useUserCache: true,
     });
     state.grammarAvailable = Boolean(grammarBytes);
     state.dialect = dialect;
@@ -1711,6 +1718,7 @@ function wireEvents() {
 
   els.clear.addEventListener("click", () => {
     cancelComposition({ focus: false });
+    state.engine?.resetUserCache();
     els.output.replaceChildren();
     updatePlaceholder();
     els.output.focus({ preventScroll: true });

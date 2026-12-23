@@ -225,6 +225,8 @@ function buildWordGraph(dictionary, analysis, includeCommon) {
 function decodeGrammarSentence(dictionary, analysis, grammar, options = {}) {
   const includeCommon = options.includeCommon ?? true;
   const precedingText = options.precedingText ?? "";
+  const userCache =
+    options.userCache && !options.userCache.isEmpty ? options.userCache : null;
   const totalLength = analysis.length;
   if (totalLength === 0) {
     return null;
@@ -260,12 +262,16 @@ function decodeGrammarSentence(dictionary, analysis, grammar, options = {}) {
         }
         const isRear = end === totalLength;
         for (const item of entries) {
+          const cacheBonus = userCache
+            ? userCache.scoreBonus(context, item.text)
+            : 0;
           const weight =
             candidate.weight +
             Math.log(Math.max(1, item.weight)) -
             K_LOG_TOTAL +
             (item.credibility || 0) +
-            grammar.query(context, item.text, isRear);
+            grammar.query(context, item.text, isRear) +
+            cacheBonus;
           let target = states.get(end);
           if (!target) {
             target = new Map();

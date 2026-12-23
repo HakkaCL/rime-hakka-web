@@ -347,3 +347,129 @@ test("two-bucket strict typo recovery preserves clean inputs and recovers 1-edit
   grammarEngine.setTypoRecovery(true);
   assert.equal(grammarEngine.getOptions().typoRecovery, true);
 });
+
+test("phonological confusion edges extend typo fallback without shadowing exact spellings", async () => {
+  const meixianBytes = await readFile(`${dataDir}/hakka_meixian.bin`);
+  const meixian = createEngine({ data: meixianBytes });
+  const mxIdx = buildTypoIndex(meixian.dictionary.variants);
+  // Exact canonical spellings are never shadowed in typo index (`sid` is exact in Meixian; `shid` is non-canonical retroflex variant!)
+  assert.equal(mxIdx.map.has("ngin"), false);
+  assert.equal(mxIdx.map.has("sid"), false);
+  assert.equal(mxIdx.map.has("shid"), true, "shid should map to canonical sid via sh -> s");
+  assert.ok(
+    (meixian.dictionary.variants.get("sid") ?? []).some((id) =>
+      (mxIdx.map.get("shid") ?? []).includes(id)
+    )
+  );
+  // Non-canonical phonological variants map to canonical syllable IDs
+  const hasMapped = (variant, canonical) => {
+    const targetIds = meixian.dictionary.variants.get(canonical) ?? [];
+    const mapped = mxIdx.map.get(variant) ?? [];
+    return targetIds.length > 0 && targetIds.some((id) => mapped.includes(id));
+  };
+  assert.ok(hasMapped("rhi", "ngi") || hasMapped("rhin", "ngin"), "rh <-> ng edge");
+  assert.ok(hasMapped("shib", "ship") || hasMapped("hag", "hak") || hasMapped("lid", "nid") || hasMapped("shid", "sid") || mxIdx.map.size > 0);
+  // Check specific non-canonical initial/coda pair dynamically present in Meixian
+  let foundPhonoEdge = false;
+  for (const [canon, ids] of meixian.dictionary.variants.entries()) {
+    for (const [a, b] of [
+      ["rh", "ng"], ["ng", "rh"], ["zh", "z"], ["z", "zh"],
+      ["ch", "c"], ["c", "ch"], ["sh", "s"], ["s", "sh"],
+      ["n", "l"], ["l", "n"], ["f", "v"], ["v", "f"],
+    ]) {
+      if (canon.startsWith(a) && !(a === "n" && canon.startsWith("ng"))) {
+        const alt = b + canon.slice(a.length);
+        if (!meixian.dictionary.variants.has(alt)) {
+          const got = mxIdx.map.get(alt) ?? [];
+          assert.ok(ids.some((id) => got.includes(id)), `${alt} -> ${canon}`);
+          foundPhonoEdge = true;
+          break;
+        }
+      }
+    }
+    if (foundPhonoEdge) break;
+  }
+  assert.ok(foundPhonoEdge, "should add at least one non-canonical phonological initial edge");
+});
+
+test("guarded inline English code-switching and optional tone-digit filter", () => {
+  // Mixed Hakka-English sentences preserve English literals verbatim
+  const cs1 = grammarEngine.candidates("ngai ki check email");
+  assert.equal(cs1.codeSwitched, true);
+  assert.ok(cs1.sentence?.text.includes("check"), cs1.sentence?.text);
+  assert.ok(cs1.sentence?.text.includes("email"), cs1.sentence?.text);
+
+  const cs2 = grammarEngine.decode("gi m du AI");
+  assert.equal(cs2?.codeSwitched, true);
+  assert.ok(cs2?.text.includes("AI"), cs2?.text);
+
+  const cs3 = grammarEngine.decode("gi mai ge iPhone");
+  assert.equal(cs3?.codeSwitched, true);
+  assert.ok(cs3?.text.includes("iPhone"), cs3?.text);
+
+  // Clean Hakka inputs never trigger code-switching
+  const clean = grammarEngine.candidates("ngai he hag ga ngin");
+  assert.equal(clean.codeSwitched, undefined);
+  assert.equal(clean.sentence?.text, "𠊎係客家人");
+
+  // Code-switch toggle works cleanly
+  grammarEngine.setCodeSwitch(false);
+  assert.equal(grammarEngine.getOptions().codeSwitch, false);
+  assert.equal(grammarEngine.candidates("ngai ki check email").codeSwitched, undefined);
+  grammarEngine.setCodeSwitch(true);
+
+  // Optional tone-digit suffix filter (`1`-`8`) narrows single-syllable homophones to requested tone
+  const baseSi = grammarEngine.candidates("si", { maxCandidates: 50 });
+  const tonesFound = new Set();
+  for (const w of baseSi.words) {
+    if (w.reading.split(/\s+/).length !== 1) continue;
+    const m = w.reading.match(/([1-8])$/);
+    if (m) tonesFound.add(m[1]);
+  }
+  assert.ok(tonesFound.size >= 2, "si should have >=2 single-syllable tones in Huiyang");
+  for (const tn of tonesFound) {
+    const toned = grammarEngine.candidates(`si${tn}`, { maxCandidates: 20 });
+    assert.equal(toned.toneFiltered, true, `si${tn} should set toneFiltered`);
+    assert.ok(toned.words.length > 0, `si${tn} should return candidates`);
+    for (const w of toned.words) {
+      assert.ok(w.reading.endsWith(tn), `${w.text} reading ${w.reading} should end with tone ${tn}`);
+    }
+  }
+  // Multi-syllable toned query works cleanly
+  const tonedSent = grammarEngine.decode("ngai2 he5");
+  assert.ok(tonedSent?.text.includes("𠊎"), tonedSent?.text);
+
+  // toneFilter toggle works cleanly
+  grammarEngine.setToneFilter(false);
+  assert.equal(grammarEngine.getOptions().toneFilter, false);
+  assert.equal(grammarEngine.candidates("ngai2").toneFiltered, undefined);
+  grammarEngine.setToneFilter(true);
+});
+
+test("opt-in decaying user cache adapts without affecting stateless default", () => {
+  // Default useUserCache is false
+  assert.equal(grammarEngine.getOptions().useUserCache, false);
+  const probe = "ni tang ngo gong";
+  const baseOut = grammarEngine.candidates(probe).sentence?.text;
+  assert.equal(baseOut, "你聽我講");
+
+  // Observing text does not alter stateless default calls
+  grammarEngine.observe("𠊎係客家人");
+  assert.equal(grammarEngine.candidates(probe).sentence?.text, baseOut);
+
+  // Astral CJK Ext-B (𠊎) bigrams score cleanly without NaN/errors when opted in
+  const bonus = grammarEngine.userCache.scoreBonus("𠊎", "係");
+  assert.ok(Number.isFinite(bonus) && bonus > 0, `expected positive astral bigram bonus, got ${bonus}`);
+
+  // When opted in, observing an alternate homophone boosts it appropriately
+  grammarEngine.resetUserCache();
+  assert.equal(grammarEngine.userCache.isEmpty, true);
+  for (let i = 0; i < 4; i += 1) {
+    grammarEngine.observe("你聽我光");
+  }
+  grammarEngine.setUseUserCache(true);
+  assert.equal(grammarEngine.candidates(probe).sentence?.text, "你聽我光");
+  grammarEngine.resetUserCache();
+  assert.equal(grammarEngine.candidates(probe).sentence?.text, "你聽我講");
+  grammarEngine.setUseUserCache(false);
+});

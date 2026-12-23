@@ -4,8 +4,15 @@ A small, dependency-free browser IME engine for the `HKD1` dictionary format
 produced by [`HakkaCL/rime-hakka`](https://github.com/HakkaCL/rime-hakka).
 
 - No WASM, no `librime`, no YAML parsing at runtime.
-- Segments continuous spelling into a syllable lattice, then runs the
-  Rime-compatible unigram Viterbi decoder.
+- Segments continuous spelling into a syllable lattice, then runs either
+  Rime-compatible unigram Viterbi or `Rime::Grammar/1.0` top-7 `Poet` beam decoding.
+- Fallback-only Two-Bucket Strict (`7+7`) typo recovery combining 1-edit
+  deletion/transposition/QWERTY neighbors with Hakka phonological confusion pairs
+  (`rh↔ng`, `zh/ch/sh↔z/c/s`, `n↔l`, `f↔v`, `ed↔id`, `en↔in`, `eu↔iu`, `-b/-d/-g↔-p/-t/-k`).
+- Guarded inline English code-switching pass-through and optional trailing
+  tone-digit (`1–8`) homophone filtering (strictly bypassed on clean lowercase Hakka).
+- Opt-in Mozc-style decaying session cache (`DecayingUserCache`) using integer
+  code-point keys and precomputed `log1p` bonuses.
 - Exposes exact word candidates, toned readings, and a modern-word toggle.
 - Runs in a page, a Web Worker, or Node (no DOM dependency).
 
@@ -24,6 +31,10 @@ const engine = createEngine({
   grammar,                      // optional *.gram (Rime::Grammar/1.0)
   grammarConfig,                // schema grammar/* settings
   includeCommon: true,
+  typoRecovery: true,
+  codeSwitch: true,
+  toneFilter: true,
+  useUserCache: false,          // opt-in session adaptation
 });
 
 const result = engine.candidates("ngai he hag ga ngin");
@@ -32,53 +43,29 @@ console.log(result.sentence.path);       // bucket/entry steps
 console.log(engine.formatSentence(result.sentence.path)); // ngai2 he5 ...
 
 engine.setIncludeCommon(false);          // native dictionary only
+engine.setUseUserCache(true);            // enable session cache
+engine.observe("𠊎係客家人");
+engine.resetUserCache();
 ```
 
 The binary format and the optional spelling sidecar are documented in
-[`../../docs/data-format.md`](../../docs/data-format.md).  The `.gram` reader
-implements librime-octagram's Darts double-array lookup and `Octagram::Query`
-scoring; with grammar enabled the sentence decoder follows Rime's top-7
-`Poet` beam search.
+[`../../docs/data-format.md`](../../docs/data-format.md).
 
 ## API
 
 - `parseDictionary(arrayBuffer | Uint8Array)` → parsed dictionary
-- `createEngine({ data, spellings?, grammar?, grammarConfig?, includeCommon?, maxCandidates?, useGrammar? })`
-  - `.decode(input, overrides?)` → `{ text, score, path } | null`
-  - `.candidates(input, overrides?)` →
-  `{ input, sentence, words, groups, segments, segment, preedit, reach,
-  hasExactMatch }`
-  - `sentence`: the best full-input decode, or `null` when the whole input
-    cannot be resolved into dictionary words.
-  - `words`: exact full-input word candidates.
-  - `groups`: candidate groups keyed by the first spelling, in Rime's menu
-    order (longest spelling first). Each group carries `spelling`, `end`,
-    `remaining`, `reading`, and `candidates`. Exact full-input words come
-    first in the host menu, then the groups; page through them with a page
-    size of 5 to match Rime.
-  - `segments`: the first group's homophones (convenience for hosts that do
-    not page), each carrying `remaining`.
-  - `segment`: `{ start, end, spelling, reading, remaining }` describing the
-    current first segment, so a host can keep composing one syllable at a
-    time. This works even when `sentence` is `null` (for example
-    `ngaihezzz`), matching Rime's per-segment candidate behaviour.
-  - `preedit`: the input formatted with syllable spaces, e.g. `ngai he hag ga
-    ngin`, matching Rime's preedit spelling hints. Hosts can show the raw
-    spelling with the first segment highlighted when a group candidate is
-    selected.
-  - `.setIncludeCommon(boolean)`
-  - `.setUseGrammar(boolean)` — toggle the `.gram` beam search
-  - `.setPrecedingText(string)` — optional context for the grammar model
-  - `.formatReading(bucketId, entry)`
-  - `.formatSentence(path)`
-  - `.spellingsForText(text, { words? })` → `{ input, reading, words } |
-    null`; reverse lookup for the active dialect. `words` is an optional
-    preferred Han segmentation; compounds missing from the dialect fall back
-    to their components.
-- Low-level: `buildSyllableEdges`, `buildBucketTrie`, `analyze`, `formatReading`.
-
-## Status
-
-Milestone 0: unigram decoding. Grammar-aware `.gram`/octagram decoding is
-planned as an optional layer; partial-input completion and abbreviations are
-not implemented yet.
+- `createEngine({ data, spellings?, grammar?, grammarConfig?, includeCommon?, maxCandidates?, useGrammar?, typoRecovery?, codeSwitch?, toneFilter?, useUserCache?, userCacheOptions? })`
+  - `.decode(input, overrides?)` → `{ text, score, path, ... } | null`
+  - `.candidates(input, overrides?)` → `{ input, sentence, words, groups, segments, segment, preedit, reach, hasExactMatch, typoRecovered, codeSwitched?, toneFiltered? }`
+    - `sentence`: best full-input decode, or `null` when unresolved.
+    - `words`: exact full-input word candidates.
+    - `groups`: first-spelling candidate groups in Rime's longest-spelling-first order.
+    - `segments` / `segment`: convenience access to the primary first-segment group.
+    - `preedit`: syllable-spaced spelling hint string.
+  - `.observe(text)` / `.resetUserCache()` — update or clear the session cache
+  - `.setIncludeCommon(boolean)` / `.setUseGrammar(boolean)` / `.setPrecedingText(string)`
+  - `.setTypoRecovery(boolean)` / `.setCodeSwitch(boolean)` / `.setToneFilter(boolean)` / `.setUseUserCache(boolean)`
+  - `.getOptions()` — inspect active flags
+  - `.formatReading(bucketId, entry)` / `.formatSentence(path)`
+  - `.spellingsForText(text, { words? })` → `{ input, reading, words } | null`
+- Low-level exports: `buildSyllableEdges`, `buildTypoIndex`, `buildBucketTrie`, `analyze`, `formatReading`, `formatSentence`, `normalizeInput`, `DecayingUserCache`, `hasCodeSwitchToken`, `hasToneDigitQuery`, `createGrammar`.
