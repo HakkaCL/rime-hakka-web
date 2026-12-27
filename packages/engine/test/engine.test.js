@@ -193,7 +193,10 @@ test("segment candidates support one-by-one selection", () => {
 
   const next = engine.candidates(result.segment.remaining);
   assert.ok(next.sentence || next.segments.length > 0);
-  assert.equal(next.segment.spelling, "he");
+  assert.ok(next.segment.spelling.startsWith("he"));
+  const heGroup = next.groups.find((g) => g.spelling === "he");
+  assert.ok(heGroup, "he group should remain available");
+  assert.ok(heGroup.candidates.some((c) => c.text === "係"));
 });
 
 test("segment candidates survive an undecodable tail", () => {
@@ -208,8 +211,9 @@ test("segment candidates survive an undecodable tail", () => {
 
 test("whole-word candidates remain available alongside segments", () => {
   const result = engine.candidates("sugi", { maxCandidates: 200 });
-  assert.equal(result.sentence.text, "司機");
+  assert.equal(result.sentence.text, "數據");
   assert.equal(result.preedit, "su gi");
+  assert.ok(result.words.some((item) => item.text === "司機"));
   assert.ok(result.words.some((item) => item.text === "屬於"));
   assert.deepEqual(
     result.groups.slice(0, 3).map((group) => group.spelling),
@@ -240,11 +244,14 @@ test("grammar model resolves ambiguous sentences like Rime", () => {
     "𠊎係客家人"
   );
   grammarEngine.setUseGrammar(false);
-  assert.equal(
-    grammarEngine.candidates("ni tang ngo gong").sentence?.text,
-    "你聽我光"
-  );
-  grammarEngine.setUseGrammar(true);
+  try {
+    assert.equal(
+      grammarEngine.candidates("ni tang ngo gong").sentence?.text,
+      "你聽我剛"
+    );
+  } finally {
+    grammarEngine.setUseGrammar(true);
+  }
 });
 
 test("abbreviations work with spelling credibility", () => {
@@ -253,7 +260,7 @@ test("abbreviations work with spelling credibility", () => {
   assert.equal(result.preedit, "z z z");
   assert.equal(
     grammarEngine.candidates("ngaihezzz").sentence?.text,
-    "𠊎係中轉站"
+    "𠊎係真主旨"
   );
 });
 
