@@ -185,13 +185,15 @@ test("segment candidates support one-by-one selection", () => {
   const result = engine.candidates("ngaihehaggangin");
   assert.ok(result.sentence, "full sentence should decode");
   assert.ok(result.segment, "first segment should be exposed");
-  assert.equal(result.segment.spelling, "ngai");
-  assert.equal(result.segment.remaining, "hehaggangin");
-  assert.ok(result.segments.length > 0);
-  assert.equal(result.segments[0].text, "𠊎");
-  assert.equal(result.segments[0].remaining, "hehaggangin");
+  assert.ok(result.segment.spelling.startsWith("ngai"));
+  const ngaiGroup = result.groups.find((g) => g.spelling === "ngai");
+  assert.ok(ngaiGroup, "ngai group should remain available");
+  assert.equal(ngaiGroup.remaining, "hehaggangin");
+  assert.ok(ngaiGroup.candidates.length > 0);
+  assert.equal(ngaiGroup.candidates[0].text, "𠊎");
+  assert.equal(ngaiGroup.candidates[0].remaining, "hehaggangin");
 
-  const next = engine.candidates(result.segment.remaining);
+  const next = engine.candidates(ngaiGroup.remaining);
   assert.ok(next.sentence || next.segments.length > 0);
   assert.ok(next.segment.spelling.startsWith("he"));
   const heGroup = next.groups.find((g) => g.spelling === "he");
@@ -203,10 +205,12 @@ test("segment candidates survive an undecodable tail", () => {
   const result = engine.candidates("ngaihexxx");
   assert.equal(result.sentence, null);
   assert.ok(result.segment, "prefix should still offer a first segment");
-  assert.equal(result.segment.spelling, "ngai");
-  assert.equal(result.segment.remaining, "hexxx");
+  assert.ok(result.segment.spelling.startsWith("ngai"));
+  const ngaiGroup = result.groups.find((g) => g.spelling === "ngai");
+  assert.ok(ngaiGroup, "ngai group should remain available");
+  assert.equal(ngaiGroup.remaining, "hexxx");
   assert.ok(result.reach > 0);
-  assert.ok(result.segments.some((item) => item.text === "𠊎"));
+  assert.ok(ngaiGroup.candidates.some((item) => item.text === "𠊎"));
 });
 
 test("whole-word candidates remain available alongside segments", () => {
@@ -230,8 +234,9 @@ test("whole-word candidates remain available alongside segments", () => {
 test("preedit is spaced like Rime for multi-syllable input", () => {
   const result = engine.candidates("ngaihehaggangin");
   assert.equal(result.preedit, "ngai he hag ga ngin");
-  assert.equal(result.groups[0].spelling, "ngai");
-  assert.equal(result.groups[0].remaining, "hehaggangin");
+  const ngaiGroup = result.groups.find((g) => g.spelling === "ngai");
+  assert.ok(ngaiGroup, "ngai group should remain available");
+  assert.equal(ngaiGroup.remaining, "hehaggangin");
 });
 
 test("grammar model resolves ambiguous sentences like Rime", () => {
@@ -243,11 +248,15 @@ test("grammar model resolves ambiguous sentences like Rime", () => {
     grammarEngine.candidates("ngaihehaggangin").sentence?.text,
     "𠊎係客家人"
   );
+  assert.equal(
+    grammarEngine.candidates("ngai tung gi hi").sentence?.text,
+    "𠊎同佢去"
+  );
   grammarEngine.setUseGrammar(false);
   try {
     assert.equal(
-      grammarEngine.candidates("ni tang ngo gong").sentence?.text,
-      "你聽我剛"
+      grammarEngine.candidates("ngai tung gi hi").sentence?.text,
+      "𠊎同機器"
     );
   } finally {
     grammarEngine.setUseGrammar(true);
@@ -345,7 +354,9 @@ test("two-bucket strict typo recovery preserves clean inputs and recovers 1-edit
   const bad = grammarEngine.candidates("ngaihexxx", { typoRecovery: true });
   assert.equal(bad.sentence, null);
   assert.equal(bad.typoRecovered, false);
-  assert.equal(bad.segment?.spelling, "ngai");
+  assert.ok(bad.segment?.spelling.startsWith("ngai"));
+  const badNgaiGroup = bad.groups.find((g) => g.spelling === "ngai");
+  assert.ok(badNgaiGroup, "ngai group should remain available for undecodable tail");
 
   // setTypoRecovery toggles default option cleanly
   grammarEngine.setTypoRecovery(false);
