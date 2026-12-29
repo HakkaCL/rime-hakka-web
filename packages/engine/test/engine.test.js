@@ -491,3 +491,33 @@ test("opt-in decaying user cache adapts without affecting stateless default", ()
   assert.equal(grammarEngine.candidates(probe).sentence?.text, "你聽我講");
   grammarEngine.setUseUserCache(false);
 });
+
+test("colloquial readings and sentence-final particles decode cleanly across dialects", async () => {
+  const [dabuBytes, dabuSpellings] = await Promise.all([
+    readFile(`${dataDir}/hakka_dabu.bin`),
+    readFile(`${dataDir}/hakka_dabu.spellings.json`),
+  ]);
+  const dabu = createEngine({ data: dabuBytes, spellings: dabuSpellings });
+
+  for (const syl of dabu.dictionary.syllables) {
+    assert.equal(/\d/.test(syl), false, `unexpected tone digit in syllable: ${syl}`);
+  }
+
+  assert.equal(dabu.candidates("voi").words[0]?.text, "會");
+  assert.equal(dabu.candidates("der").words[0]?.text, "仔");
+  assert.equal(dabu.candidates("e").words[0]?.text, "个");
+  assert.equal(dabu.candidates("gei").words[0]?.text, "個");
+  assert.ok(dabu.candidates("gei").words.some((w) => w.text === "个"));
+  assert.equal(dabu.candidates("lie").words[0]?.text, "咧");
+  assert.equal(dabu.candidates("liei").words[0]?.text, "咧");
+  assert.ok(dabu.candidates("lio").words.some((w) => w.text === "囉"));
+  assert.ok(dabu.candidates("lio").words.some((w) => w.text === "咯"));
+  assert.equal(dabu.candidates("vei").words[0]?.text, "喂");
+
+  assert.equal(engine.candidates("m").words[0]?.text, "唔");
+  assert.ok(engine.candidates("m").words.some((w) => w.text === "毋"));
+  assert.ok(engine.candidates("e").words.some((w) => w.text === "仔"));
+  assert.equal(engine.candidates("le").words[0]?.text, "咧");
+  assert.ok(engine.candidates("a").words.some((w) => w.text === "啊"));
+  assert.ok(engine.candidates("ha").words.some((w) => w.text === "哈"));
+});
